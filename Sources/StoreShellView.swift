@@ -16,6 +16,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
     private let homeURL = URL(string: "https://ecaruse-shop.com/ar/")!
     private let accountURL = URL(string: "https://accounts.salla.com/ar/profile")!
     private var navigationButtons: [UIButton] = []
+    private let websiteContentController = WKUserContentController()
     private var webView: WKWebView!
     private var webContainer = UIView()
     private var topBar = UIView()
@@ -79,14 +80,15 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         // The default data store is persistent: cookies and website storage survive relaunches.
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
-        configuration.userContentController.addUserScript(WKUserScript(
-            source: storeThemeScript(), injectionTime: .atDocumentEnd, forMainFrameOnly: true
-        ))
+        configuration.userContentController = websiteContentController
+        installThemeScripts()
 
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        webView.accessibilityIdentifier = "store-webview"
+        webView.accessibilityLabel = "ECARUSE Store"
         webView.allowsBackForwardNavigationGestures = true
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.isOpaque = false
@@ -133,6 +135,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         themeButton.tintColor = gold
         themeButton.addTarget(self, action: #selector(toggleTheme), for: .touchUpInside)
         themeButton.accessibilityLabel = "تغيير مظهر التطبيق"
+        themeButton.accessibilityIdentifier = "theme-toggle"
 
         let headerStack = UIStackView(arrangedSubviews: [brand, UIView(), themeButton])
         headerStack.translatesAutoresizingMaskIntoConstraints = false
@@ -154,10 +157,14 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         let forward = makeNavigationButton(symbol: "chevron.forward", title: "تقدّم", action: #selector(goForward))
         let home = makeHomeButton()
         let account = makeNavigationButton(symbol: "person.crop.circle", title: "حسابي", action: #selector(openAccount))
+        account.accessibilityIdentifier = "nav-account"
         let refresh = makeNavigationButton(symbol: "arrow.clockwise", title: "تحديث", action: #selector(reloadPage))
+        refresh.accessibilityIdentifier = "nav-refresh"
 
         backButton = back
         forwardButton = forward
+        back.accessibilityIdentifier = "nav-back"
+        forward.accessibilityIdentifier = "nav-forward"
 
         let navStack = UIStackView(arrangedSubviews: [back, forward, home, account, refresh])
         navStack.translatesAutoresizingMaskIntoConstraints = false
@@ -401,6 +408,8 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
             title.bottomAnchor.constraint(lessThanOrEqualTo: button.bottomAnchor, constant: -1)
         ])
         button.accessibilityLabel = "العودة إلى متجر ECARUSE"
+        button.accessibilityIdentifier = "nav-home"
+        logo.accessibilityIdentifier = "nav-home-logo"
         button.addTarget(self, action: #selector(goHome), for: .touchUpInside)
         return button
     }
@@ -409,105 +418,140 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         let enabled = darkMode ? "true" : "false"
         return """
         (() => {
-          const dark = \(enabled);
-          const root = document.documentElement;
-          if (!root) return;
+          let dark = \(enabled);
           const styleID = 'ecaruse-native-dark-theme';
-          let style = document.getElementById(styleID);
-          root.style.colorScheme = dark ? 'dark' : 'light';
-          root.classList.toggle('ecaruse-native-dark', dark);
-          if (!dark) {
-            if (style) style.remove();
-            root.style.backgroundColor = '';
-            if (document.body) document.body.style.backgroundColor = '';
-            return;
+          const tracked = new WeakSet();
+          const shadowRoots = [];
+          const css = [
+            ':root{color-scheme:dark!important}',
+            'html,body{min-height:100%!important;background:#0b0d10!important;background-color:#0b0d10!important;color:#eee8dc!important;color-scheme:dark!important}',
+            'body,body *:not(img):not(picture):not(video):not(canvas):not(svg):not(path){color:#eee8dc!important;border-color:rgba(218,191,137,.22)!important}',
+            'body a,body a *{color:#dfc58f!important}',
+            'body :is(#app,#root,#__next,main,[role="main"],salla-app,salla-store,.storefront,.store-container,.page-wrapper,.page-content,.main-content){background-color:#0b0d10!important;color:#eee8dc!important}',
+            'body :is(.s-product-card,.s-product-card-content,.s-product-card-details,.s-product-card-image,.s-product-card-footer,.s-product-card-add-to-cart,.s-product-card-wishlist,[class*="product-card"],[class*="product-card-content"],[class*="product-card-details"],[class*="add-to-cart"],[data-product-id]){background-color:#17191e!important;color:#eee8dc!important}',
+            'body :is(.s-product-card,[class*="product-card"]) :is(button,a[role="button"],.s-button-element,[class*="add-to-cart"],[class*="button"]){background-color:#242832!important;color:#f1ecdf!important;border-color:rgba(218,191,137,.34)!important}',
+            'body :is([role="dialog"],[role="menu"],[aria-modal="true"],salla-side-menu,salla-menu,.s-side-menu,.s-mobile-menu,.s-menu,.s-drawer,.s-offcanvas,.s-modal,.modal,.modal-content,[class*="drawer"],[class*="sidebar"],[class*="offcanvas"],[class*="side-menu"],[class*="mobile-menu"],[class*="menu-panel"],[data-testid*="drawer"],[data-testid*="menu"]){background:#111318!important;background-color:#111318!important;color:#eee8dc!important;opacity:1!important;isolation:isolate!important;z-index:99999!important}',
+            'body :is([role="dialog"],[role="menu"],[aria-modal="true"],salla-side-menu,salla-menu,.s-side-menu,.s-mobile-menu,.s-menu,.s-drawer,.s-offcanvas,.s-modal,.modal,.modal-content,[class*="drawer"],[class*="sidebar"],[class*="offcanvas"],[class*="side-menu"],[class*="mobile-menu"],[class*="menu-panel"]) *{color:#eee8dc!important}',
+            'body :is([class*="backdrop"],[class*="overlay"],.s-backdrop){background-color:rgba(0,0,0,.72)!important}',
+            'body :is(input,textarea,select,[contenteditable="true"]){background:#17191e!important;color:#f1ecdf!important;border:1px solid rgba(218,191,137,.32)!important}',
+            'body :is(button,[role="button"]){color:#eee8dc!important;border-color:rgba(218,191,137,.28)!important}',
+            'body ::placeholder{color:#aaa49a!important;opacity:1!important}',
+            'body table,body tr,body td,body th{background-color:#111318!important;color:#eee8dc!important}',
+            'body img,body picture,body video,body canvas{background-color:transparent!important}'
+          ].join(String.fromCharCode(10));
+
+          function addStyles(doc) {
+            if (!doc || !doc.documentElement) return;
+            let style = doc.getElementById(styleID);
+            if (!style) {
+              style = doc.createElement('style');
+              style.id = styleID;
+              (doc.head || doc.documentElement).appendChild(style);
+            }
+            if (style.textContent !== css) style.textContent = css;
           }
-
-          // Keep real product tiles and Salla controls readable in dark mode.
-          // Avoid blanket transparent backgrounds: that made the side drawer
-          // see-through and allowed the product grid to bleed through it.
-          const css = `
-            html, body {
-              background: #0b0d10 !important;
-              color: #eee8dc !important;
-              color-scheme: dark !important;
-            }
-            body, body *:not(img):not(picture):not(video):not(canvas):not(svg):not(path) {
-              color: #eee8dc !important;
-              border-color: rgba(218, 191, 137, .22) !important;
-            }
-            body a, body a * { color: #dfc58f !important; }
-
-            /* Product cards, their details and the add-to-cart footer/bar */
-            body :is(.s-product-card, .s-product-card-content, .s-product-card-details,
-              .s-product-card-image, .s-product-card-footer, .s-product-card-add-to-cart,
-              .s-product-card-wishlist, [class*="product-card"], [class*="product-card-content"],
-              [class*="product-card-details"], [class*="add-to-cart"], [data-product-id]) {
-              background-color: #17191e !important;
-              color: #eee8dc !important;
-            }
-            body :is(.s-product-card, [class*="product-card"]) :is(button, a[role="button"],
-              .s-button-element, [class*="add-to-cart"], [class*="button"]) {
-              background-color: #242832 !important;
-              color: #f1ecdf !important;
-              border-color: rgba(218, 191, 137, .34) !important;
-            }
-
-            /* Opaque drawers, menus, popovers and modal layers */
-            body :is([role="dialog"], [role="menu"], [aria-modal="true"],
-              .s-side-menu, .s-mobile-menu, .s-menu, .s-drawer, .s-offcanvas,
-              .s-modal, .modal, .modal-content, [class*="drawer"], [class*="sidebar"],
-              [class*="offcanvas"], [class*="side-menu"], [class*="mobile-menu"],
-              [data-testid*="drawer"], [data-testid*="menu"]) {
-              background: #111318 !important;
-              background-color: #111318 !important;
-              color: #eee8dc !important;
-              opacity: 1 !important;
-              isolation: isolate !important;
-              z-index: 99999 !important;
-            }
-            body :is([role="dialog"], [role="menu"], [aria-modal="true"],
-              .s-side-menu, .s-mobile-menu, .s-menu, .s-drawer, .s-offcanvas,
-              .s-modal, .modal, .modal-content, [class*="drawer"], [class*="sidebar"],
-              [class*="offcanvas"], [class*="side-menu"], [class*="mobile-menu"]) * {
-              color: #eee8dc !important;
-            }
-            body :is([class*="backdrop"], [class*="overlay"], .s-backdrop) {
-              background-color: rgba(0, 0, 0, .72) !important;
-            }
-
-            body :is([class*="bg-white"], [class*="background-white"],
-              [class*="bg-gray-50"], [class*="bg-slate-50"]) {
-              background-color: #17191e !important;
-            }
-            body :is(input, textarea, select, [contenteditable="true"]) {
-              background: #17191e !important;
-              color: #f1ecdf !important;
-              border: 1px solid rgba(218, 191, 137, .32) !important;
-            }
-            body :is(button, [role="button"]) {
-              color: #eee8dc !important;
-              border-color: rgba(218, 191, 137, .28) !important;
-            }
-            body ::placeholder { color: #aaa49a !important; opacity: 1 !important; }
-            body table, body tr, body td, body th {
-              background-color: #111318 !important;
-              color: #eee8dc !important;
-            }
-            body img, body picture, body video, body canvas {
-              background-color: transparent !important;
-            }
-          `;
-          if (!style) {
-            style = document.createElement('style');
-            style.id = styleID;
-            (document.head || root).appendChild(style);
+          function isWhite(value) {
+            if (!value || value === 'transparent') return false;
+            const p = value.match(/[0-9.]+/g);
+            if (!p || p.length < 3) return false;
+            const r=+p[0], g=+p[1], b=+p[2], a=p.length>3?+p[3]:1;
+            return a>.08 && Math.min(r,g,b)>=218 && Math.max(r,g,b)-Math.min(r,g,b)<=48;
           }
-          style.textContent = css;
-          root.style.backgroundColor = '#0b0d10';
-          if (document.body) document.body.style.backgroundColor = '#0b0d10';
+          function paint(el) {
+            if (!dark || !el || el.nodeType!==1 || el.hasAttribute('data-ecaruse-painted')) return;
+            const tag=(el.tagName||'').toLowerCase();
+            if (['img','picture','video','canvas','svg','path','iframe'].includes(tag)) return;
+            const cls=typeof el.className==='string'?el.className:'';
+            const meta=[tag,el.id||'',cls,el.getAttribute('role')||'',el.getAttribute('aria-modal')||''].join(' ').toLowerCase();
+            const menu=/drawer|sidebar|offcanvas|side-menu|mobile-menu|menu-panel|salla-menu/.test(meta) ||
+              el.getAttribute('role')==='dialog' || el.getAttribute('role')==='menu' || el.getAttribute('aria-modal')==='true';
+            const bg=getComputedStyle(el).backgroundColor;
+            if (!menu && !isWhite(bg)) return;
+            el.setAttribute('data-ecaruse-painted','1');
+            el.setAttribute('data-ecaruse-old-bg',el.style.getPropertyValue('background-color'));
+            el.setAttribute('data-ecaruse-old-priority',el.style.getPropertyPriority('background-color'));
+            el.setAttribute('data-ecaruse-old-image',el.style.getPropertyValue('background-image'));
+            el.setAttribute('data-ecaruse-old-image-priority',el.style.getPropertyPriority('background-image'));
+            el.style.setProperty('background-color',menu?'#111318':'#17191e','important');
+            el.style.setProperty('background-image','none','important');
+          }
+          function scan(root) {
+            if (!dark || !root) return;
+            if (root.nodeType===1) paint(root);
+            if (root.querySelectorAll) root.querySelectorAll('*').forEach(el=>{
+              paint(el);
+              if (el.shadowRoot) observe(el.shadowRoot);
+            });
+          }
+          function restore(root) {
+            if (!root || !root.querySelectorAll) return;
+            const all=[];
+            if (root.nodeType===1 && root.hasAttribute('data-ecaruse-painted')) all.push(root);
+            root.querySelectorAll('[data-ecaruse-painted="1"]').forEach(el=>all.push(el));
+            all.forEach(el=>{
+              const bg=el.getAttribute('data-ecaruse-old-bg'), bp=el.getAttribute('data-ecaruse-old-priority')||'';
+              const im=el.getAttribute('data-ecaruse-old-image'), ip=el.getAttribute('data-ecaruse-old-image-priority')||'';
+              el.style.removeProperty('background-color'); el.style.removeProperty('background-image');
+              if(bg)el.style.setProperty('background-color',bg,bp);
+              if(im)el.style.setProperty('background-image',im,ip);
+              ['data-ecaruse-painted','data-ecaruse-old-bg','data-ecaruse-old-priority','data-ecaruse-old-image','data-ecaruse-old-image-priority'].forEach(k=>el.removeAttribute(k));
+            });
+          }
+          function observe(root) {
+            if(!root||tracked.has(root))return;
+            tracked.add(root);
+            if(root.nodeType===9)addStyles(root);
+            const mo=new MutationObserver(records=>{
+              if(!dark)return;
+              records.forEach(m=>{
+                if(m.type==='childList')m.addedNodes.forEach(n=>{if(n.nodeType===1)scan(n);});
+                else if(m.type==='attributes'&&!m.target.hasAttribute('data-ecaruse-painted'))paint(m.target);
+              });
+            });
+            mo.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style','role','aria-modal','aria-expanded','aria-hidden']});
+          }
+          function patchShadow() {
+            if(Element.prototype.__ecarusePatched||!Element.prototype.attachShadow)return;
+            const original=Element.prototype.attachShadow;
+            try {
+              Element.prototype.attachShadow=function(init){
+                const shadow=original.call(this,init);
+                if(dark&&init&&init.mode==='open'){shadowRoots.push(shadow);observe(shadow);scan(shadow);}
+                return shadow;
+              };
+              Object.defineProperty(Element.prototype,'__ecarusePatched',{value:true});
+            } catch(_){}
+          }
+          function setTheme(value) {
+            dark=!!value;
+            if(!dark){
+              restore(document); shadowRoots.forEach(restore);
+              const style=document.getElementById(styleID);if(style)style.remove();
+              if(document.documentElement){
+                document.documentElement.classList.remove('ecaruse-native-dark');
+                document.documentElement.style.removeProperty('color-scheme');
+                document.documentElement.style.removeProperty('background-color');
+              }
+              return;
+            }
+            const root=document.documentElement;
+            if(root){root.classList.add('ecaruse-native-dark');root.style.setProperty('color-scheme','dark','important');root.style.setProperty('background-color','#0b0d10','important');}
+            addStyles(document);scan(document);shadowRoots.forEach(scan);patchShadow();observe(document);
+          }
+          window.__ecaruseSetTheme=setTheme;
+          window.__ecaruseDarkThemeVersion='3.0';
+          patchShadow();
+          if(document.documentElement)setTheme(dark);
+          else document.addEventListener('DOMContentLoaded',()=>setTheme(dark),{once:true});
         })();
         """
+    }
+
+    private func installThemeScripts() {
+        websiteContentController.removeAllUserScripts()
+        let source=storeThemeScript()
+        websiteContentController.addUserScript(WKUserScript(source:source,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        websiteContentController.addUserScript(WKUserScript(source:source,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
     }
 
     private func applyTheme() {
@@ -538,7 +582,8 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         backButton?.alpha = (webView?.canGoBack ?? false) ? 1 : 0.60
         forwardButton?.alpha = (webView?.canGoForward ?? false) ? 1 : 0.60
         webView?.overrideUserInterfaceStyle = darkMode ? .dark : .light
-        webView?.evaluateJavaScript(storeThemeScript(), completionHandler: nil)
+        let value = darkMode ? "true" : "false"
+        webView?.evaluateJavaScript("window.__ecaruseSetTheme && window.__ecaruseSetTheme(\(value));", completionHandler: nil)
     }
 
     func refreshTheme() {
@@ -548,6 +593,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
     @objc private func toggleTheme() {
         darkMode.toggle()
+        installThemeScripts()
         applyTheme()
     }
 
@@ -814,6 +860,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
     }
 
     private func updateNavigationButtons() {
+        webView?.accessibilityValue = webView?.url?.absoluteString
         backButton?.isEnabled = webView?.canGoBack ?? false
         backButton?.alpha = (webView?.canGoBack ?? false) ? 1 : 0.60
         forwardButton?.isEnabled = webView?.canGoForward ?? false
@@ -837,7 +884,8 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loadingSpinner.stopAnimating()
         loadingOverlay.isHidden = true
-        webView.evaluateJavaScript(storeThemeScript(), completionHandler: nil)
+        let value = darkMode ? "true" : "false"
+        webView.evaluateJavaScript("window.__ecaruseSetTheme && window.__ecaruseSetTheme(\(value));", completionHandler: nil)
         progressView.setProgress(1, animated: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             self.progressView.isHidden = true
