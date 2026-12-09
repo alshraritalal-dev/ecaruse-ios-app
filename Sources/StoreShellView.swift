@@ -561,6 +561,19 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
             const root=document.documentElement;
             if(root){root.classList.add('ecaruse-native-dark');root.style.setProperty('color-scheme','dark','important');root.style.setProperty('background-color','#0b0d10','important');}
             addStyles(document);scan(document);shadowRoots.forEach(scan);patchShadow();observe(document);
+
+            // Salla can apply gallery/slider styles after creating the nodes.
+            // MutationObserver sees the nodes being inserted, but not a later
+            // stylesheet changing their computed background. Re-scan a short,
+            // bounded sequence after each navigation/theme application.
+            [200,500,1000,1800,2800,4200,6000,8500].forEach(delay => {
+              window.setTimeout(() => {
+                if (!dark) return;
+                addStyles(document);
+                scan(document);
+                shadowRoots.forEach(scan);
+              }, delay);
+            });
           }
           window.__ecaruseSetTheme=setTheme;
           window.__ecaruseDarkThemeVersion='3.0';
