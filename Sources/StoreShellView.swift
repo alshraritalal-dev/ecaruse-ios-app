@@ -1,4 +1,4 @@
-﻿import SwiftUI
+import SwiftUI
 import WebKit
 import UIKit
 import Combine
@@ -166,7 +166,7 @@ struct StoreShellView: View {
             }
         }
         .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) {
                 withAnimation(.easeOut(duration: 0.55)) {
                     showSplash = false
                 }
@@ -479,60 +479,102 @@ private struct LogoMark: View {
 }
 
 private struct LaunchSplash: View {
-    @State private var pulse = false
-    @State private var reveal = false
+    @State private var progress: CGFloat = 0
+    @State private var logoVisible = false
+
+    private let gold = Color(red: 0.82, green: 0.70, blue: 0.47)
+    private let ivory = Color(red: 0.94, green: 0.91, blue: 0.83)
 
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [Color(red: 0.025, green: 0.035, blue: 0.055), Color(red: 0.075, green: 0.085, blue: 0.105), Color(red: 0.02, green: 0.03, blue: 0.045)],
+                colors: [
+                    Color(red: 0.018, green: 0.022, blue: 0.030),
+                    Color(red: 0.060, green: 0.058, blue: 0.050),
+                    Color(red: 0.022, green: 0.026, blue: 0.034)
+                ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            Circle()
-                .fill(Color(red: 0.78, green: 0.64, blue: 0.37).opacity(0.08))
-                .frame(width: 280, height: 280)
-                .blur(radius: 52)
+            .ignoresSafeArea()
 
-            Circle()
-                .stroke(Color(red: 0.82, green: 0.70, blue: 0.46).opacity(pulse ? 0 : 0.52), lineWidth: 1)
-                .frame(width: 132, height: 132)
-                .scaleEffect(pulse ? 1.43 : 0.86)
+            RadialGradient(
+                colors: [gold.opacity(0.13), .clear],
+                center: .center,
+                startRadius: 12,
+                endRadius: 245
+            )
+            .ignoresSafeArea()
 
-            Circle()
-                .stroke(Color(red: 0.82, green: 0.70, blue: 0.46).opacity(pulse ? 0 : 0.28), lineWidth: 1)
-                .frame(width: 154, height: 154)
-                .scaleEffect(pulse ? 1.30 : 0.92)
+            VStack(spacing: 25) {
+                ZStack {
+                    Circle()
+                        .stroke(gold.opacity(0.13), lineWidth: 2)
+                    Circle()
+                        .trim(from: 0, to: progress)
+                        .stroke(
+                            AngularGradient(
+                                colors: [gold.opacity(0.25), gold, ivory, gold],
+                                center: .center
+                            ),
+                            style: StrokeStyle(lineWidth: 2.8, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .shadow(color: gold.opacity(0.42), radius: 7)
 
-            VStack(spacing: 19) {
-                LogoMark(size: 112)
-                    .scaleEffect(reveal ? 1 : 0.74)
-                    .opacity(reveal ? 1 : 0.35)
-                    .shadow(color: Color(red: 0.80, green: 0.68, blue: 0.43).opacity(0.30), radius: 26, y: 9)
-
-                VStack(spacing: 7) {
-                    Text("ECARUSE")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .tracking(5)
-                        .foregroundColor(Color(red: 0.96, green: 0.92, blue: 0.82))
-                    Text("THE OFFICIAL STORE")
-                        .font(.system(size: 9, weight: .medium))
-                        .tracking(3.2)
-                        .foregroundColor(Color(red: 0.74, green: 0.65, blue: 0.46))
+                    LogoMark(size: 86)
+                        .scaleEffect(logoVisible ? 1 : 0.88)
+                        .opacity(logoVisible ? 1 : 0.55)
+                        .shadow(color: gold.opacity(0.22), radius: 20, y: 5)
                 }
-                .opacity(reveal ? 1 : 0)
-                .offset(y: reveal ? 0 : 9)
+                .frame(width: 128, height: 128)
+
+                VStack(spacing: 8) {
+                    Text("ECARUSE")
+                        .font(.system(size: 25, weight: .semibold, design: .serif))
+                        .tracking(5.5)
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [ivory, gold],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+
+                    Text("THE OFFICIAL STORE")
+                        .font(.system(size: 9, weight: .medium, design: .rounded))
+                        .tracking(3.1)
+                        .foregroundColor(gold.opacity(0.78))
+                }
+
+                VStack(spacing: 9) {
+                    Capsule()
+                        .fill(gold.opacity(0.13))
+                        .frame(width: 116, height: 2)
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(gold)
+                                .frame(width: 116 * progress, height: 2)
+                                .shadow(color: gold.opacity(0.55), radius: 4)
+                        }
+
+                    Text("PREPARING YOUR STORE")
+                        .font(.system(size: 8, weight: .medium, design: .rounded))
+                        .tracking(2.2)
+                        .foregroundColor(ivory.opacity(0.48))
+                }
             }
+            .opacity(logoVisible ? 1 : 0)
+            .offset(y: logoVisible ? 0 : 8)
         }
-        .ignoresSafeArea()
         .onAppear {
-            withAnimation(.easeOut(duration: 1.45).repeatForever(autoreverses: false)) {
-                pulse = true
+            withAnimation(.easeOut(duration: 0.35)) {
+                logoVisible = true
             }
-            withAnimation(.spring(response: 0.78, dampingFraction: 0.72).delay(0.12)) {
-                reveal = true
+            withAnimation(.linear(duration: 2.35)) {
+                progress = 1
             }
         }
+        .accessibilityLabel("ECARUSE")
     }
 }
-
