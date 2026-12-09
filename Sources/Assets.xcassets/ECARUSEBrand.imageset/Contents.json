@@ -2,7 +2,8 @@
   "images": [
     {
       "filename": "ECARUSEBrand.png",
-      "idiom": "universal"
+      "idiom": "universal",
+      "scale": "1x"
     }
   ],
   "info": {
