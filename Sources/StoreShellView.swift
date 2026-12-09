@@ -13,7 +13,9 @@ struct StoreShellView: UIViewControllerRepresentable {
 }
 
 final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
-    private let homeURL = URL(string: "https://ecaruse-shop.com/ar")!
+    private let homeURL = URL(string: "https://ecaruse-shop.com/ar/")!
+    private let accountURL = URL(string: "https://accounts.salla.com/ar/profile")!
+    private var navigationButtons: [UIButton] = []
     private var webView: WKWebView!
     private var webContainer = UIView()
     private var topBar = UIView()
@@ -77,6 +79,9 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         // The default data store is persistent: cookies and website storage survive relaunches.
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: storeThemeScript(), injectionTime: .atDocumentEnd, forMainFrameOnly: true
+        ))
 
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.translatesAutoresizingMaskIntoConstraints = false
@@ -85,11 +90,12 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         webView.allowsBackForwardNavigationGestures = true
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.isOpaque = false
-        webView.backgroundColor = .white
-        webView.scrollView.backgroundColor = .white
+        webView.backgroundColor = chromeColor
+        webView.scrollView.backgroundColor = chromeColor
+        webView.scrollView.indicatorStyle = .white
 
         webContainer.translatesAutoresizingMaskIntoConstraints = false
-        webContainer.backgroundColor = .white
+        webContainer.backgroundColor = chromeColor
         view.addSubview(webContainer)
         webContainer.addSubview(webView)
 
@@ -204,7 +210,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         ])
 
         loadingOverlay.translatesAutoresizingMaskIntoConstraints = false
-        loadingOverlay.backgroundColor = UIColor.white
+        loadingOverlay.backgroundColor = chromeColor
         webContainer.addSubview(loadingOverlay)
 
         loadingSpinner.translatesAutoresizingMaskIntoConstraints = false
@@ -214,7 +220,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         loadingLabel.translatesAutoresizingMaskIntoConstraints = false
         loadingLabel.text = "جارٍ تحميل المتجر..."
         loadingLabel.font = UIFont.systemFont(ofSize: 14, weight: .medium)
-        loadingLabel.textColor = UIColor.darkGray
+        loadingLabel.textColor = foregroundColor
 
         let loadStack = UIStackView(arrangedSubviews: [loadingSpinner, loadingLabel])
         loadStack.translatesAutoresizingMaskIntoConstraints = false
@@ -241,29 +247,16 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
     }
 
     private func makeBrandHeader() -> UIView {
-        let logo = makeLogoView(size: 34)
-        let title = UILabel()
-        title.text = "ECARUSE"
-        title.font = UIFont.systemFont(ofSize: 14, weight: .bold)
-        title.textColor = foregroundColor
-        title.letterSpacing(2)
-
-        let subtitle = UILabel()
-        subtitle.text = "THE OFFICIAL STORE"
-        subtitle.font = UIFont.systemFont(ofSize: 8, weight: .medium)
-        subtitle.textColor = gold
-        subtitle.letterSpacing(1.4)
-
-        let labels = UIStackView(arrangedSubviews: [title, subtitle])
-        labels.axis = .vertical
-        labels.alignment = .leading
-        labels.spacing = 1
-
-        let stack = UIStackView(arrangedSubviews: [logo, labels])
-        stack.axis = .horizontal
-        stack.alignment = .center
-        stack.spacing = 9
-        return stack
+        let image = UIImageView(image: UIImage(named: "ECARUSEBrand"))
+        image.translatesAutoresizingMaskIntoConstraints = false
+        image.contentMode = .scaleAspectFit
+        image.clipsToBounds = true
+        image.accessibilityLabel = "ECARUSE SHOP"
+        NSLayoutConstraint.activate([
+            image.widthAnchor.constraint(equalToConstant: 148),
+            image.heightAnchor.constraint(equalToConstant: 50)
+        ])
+        return image
     }
 
     private func makeLogoView(size: CGFloat) -> UIView {
@@ -317,15 +310,19 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         config.imagePlacement = .top
         config.imagePadding = 4
         config.baseForegroundColor = foregroundColor
+        config.imageColorTransformer = UIConfigurationColorTransformer { _ in self.gold }
         config.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 2, bottom: 4, trailing: 2)
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
-            outgoing.font = UIFont.systemFont(ofSize: 10, weight: .medium)
+            outgoing.font = UIFont.systemFont(ofSize: 10, weight: .semibold)
+            outgoing.foregroundColor = self.ivory
             return outgoing
         }
 
         let button = UIButton(type: .system)
         button.configuration = config
+        button.tintColor = gold
+        navigationButtons.append(button)
         button.addTarget(self, action: action, for: .touchUpInside)
         button.accessibilityLabel = title
         return button
@@ -356,15 +353,101 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         return button
     }
 
+    private func storeThemeScript() -> String {
+        let enabled = darkMode ? "true" : "false"
+        return """
+        (() => {
+          const dark = \(enabled);
+          const root = document.documentElement;
+          if (!root) return;
+          const styleID = 'ecaruse-native-dark-theme';
+          let style = document.getElementById(styleID);
+          root.style.colorScheme = dark ? 'dark' : 'light';
+          root.classList.toggle('ecaruse-native-dark', dark);
+          if (!dark) {
+            if (style) style.remove();
+            root.style.backgroundColor = '';
+            if (document.body) document.body.style.backgroundColor = '';
+            return;
+          }
+          const css = `
+            html, body {
+              background: #0b0d10 !important;
+              color: #eee8dc !important;
+              color-scheme: dark !important;
+            }
+            body, body *:not(img):not(picture):not(video):not(canvas) {
+              color: #eee8dc !important;
+              border-color: rgba(218, 191, 137, .20) !important;
+            }
+            body a, body a * { color: #dfc58f !important; }
+            body div, body section, body article, body header, body footer,
+            body nav, body main, body aside, body ul, body li, body form {
+              background-color: transparent !important;
+            }
+            body :is(.s-product-card, .s-product-card-content, .s-product-card-details,
+              .s-product-card-image, .s-modal, .modal, .modal-content,
+              .dropdown-menu, .s-dropdown, .s-menu, .s-cart-summary,
+              .s-cart-widget, .s-user-menu, [role="dialog"], [role="menu"],
+              [class*="bg-white"], [class*="background-white"]) {
+              background-color: #17191e !important;
+            }
+            body :is(input, textarea, select, [contenteditable="true"]) {
+              background: #17191e !important;
+              color: #f1ecdf !important;
+              border: 1px solid rgba(218, 191, 137, .32) !important;
+            }
+            body :is(button, [role="button"]) {
+              color: #eee8dc !important;
+              border-color: rgba(218, 191, 137, .28) !important;
+            }
+            body ::placeholder { color: #aaa49a !important; opacity: 1 !important; }
+            body table, body tr, body td, body th {
+              background-color: transparent !important;
+              color: #eee8dc !important;
+            }
+          `;
+          if (!style) {
+            style = document.createElement('style');
+            style.id = styleID;
+          }
+          style.textContent = css;
+          (document.head || root).appendChild(style);
+          root.style.backgroundColor = '#0b0d10';
+          if (document.body) document.body.style.backgroundColor = '#0b0d10';
+        })();
+        """
+    }
+
     private func applyTheme() {
         view.backgroundColor = chromeColor
         topBar.backgroundColor = chromeColor
-        bottomBar.backgroundColor = chromeColor
+        bottomBar.backgroundColor = darkMode
+            ? UIColor(red: 0.025, green: 0.030, blue: 0.040, alpha: 1)
+            : UIColor(red: 0.965, green: 0.950, blue: 0.915, alpha: 1)
+        webContainer.backgroundColor = chromeColor
+        webView?.backgroundColor = chromeColor
+        webView?.scrollView.backgroundColor = chromeColor
+        loadingOverlay.backgroundColor = chromeColor
         themeButton?.setImage(UIImage(systemName: darkMode ? "sun.max.fill" : "moon.stars.fill"), for: .normal)
         themeButton?.tintColor = gold
-        backButton?.tintColor = foregroundColor
-        forwardButton?.tintColor = foregroundColor
+        navigationButtons.forEach { button in
+            button.tintColor = gold
+            var config = button.configuration
+            config?.baseForegroundColor = foregroundColor
+            config?.imageColorTransformer = UIConfigurationColorTransformer { _ in self.gold }
+            config?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var outgoing = incoming
+                outgoing.font = UIFont.systemFont(ofSize: 10, weight: .semibold)
+                outgoing.foregroundColor = self.foregroundColor
+                return outgoing
+            }
+            button.configuration = config
+        }
+        backButton?.alpha = (webView?.canGoBack ?? false) ? 1 : 0.60
+        forwardButton?.alpha = (webView?.canGoForward ?? false) ? 1 : 0.60
         webView?.overrideUserInterfaceStyle = darkMode ? .dark : .light
+        webView?.evaluateJavaScript(storeThemeScript(), completionHandler: nil)
     }
 
     func refreshTheme() {
@@ -400,40 +483,13 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
     }
 
     @objc private func openAccount() {
-        let script = """
-        (() => {
-          const host = document.querySelector('salla-user-menu');
-          const candidates = [];
-          if (host && host.shadowRoot) {
-            candidates.push(...host.shadowRoot.querySelectorAll('button,[role="button"],a'));
-          }
-          if (host) {
-            candidates.push(...host.querySelectorAll('button[slot="login-btn"],button,[role="button"],a'));
-          }
-          const visible = candidates.find(el => {
-            const r = el.getBoundingClientRect();
-            return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
-          });
-          if (visible) { visible.click(); return 'clicked'; }
-          if (window.salla?.event?.dispatch) {
-            window.salla.event.dispatch('login::open');
-            return 'dispatched';
-          }
-          return 'not-found';
-        })();
-        """
-        webView.evaluateJavaScript(script) { [weak self] result, _ in
-            if (result as? String) == "not-found" {
-                self?.webView.evaluateJavaScript(
-                    "window.salla && window.salla.event && window.salla.event.dispatch('login::open');",
-                    completionHandler: nil
-                )
-            }
-        }
+        var request = URLRequest(url: accountURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 35)
+        request.httpShouldHandleCookies = true
+        webView.load(request)
     }
 
     private func loadHome() {
-        var request = URLRequest(url: homeURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 40)
+        var request = URLRequest(url: homeURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 35)
         request.httpShouldHandleCookies = true
         loadingOverlay.isHidden = false
         loadingSpinner.startAnimating()
@@ -668,9 +724,9 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
     private func updateNavigationButtons() {
         backButton?.isEnabled = webView?.canGoBack ?? false
-        backButton?.alpha = (webView?.canGoBack ?? false) ? 1 : 0.38
+        backButton?.alpha = (webView?.canGoBack ?? false) ? 1 : 0.60
         forwardButton?.isEnabled = webView?.canGoForward ?? false
-        forwardButton?.alpha = (webView?.canGoForward ?? false) ? 1 : 0.38
+        forwardButton?.alpha = (webView?.canGoForward ?? false) ? 1 : 0.60
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -690,6 +746,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loadingSpinner.stopAnimating()
         loadingOverlay.isHidden = true
+        webView.evaluateJavaScript(storeThemeScript(), completionHandler: nil)
         progressView.setProgress(1, animated: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             self.progressView.isHidden = true
