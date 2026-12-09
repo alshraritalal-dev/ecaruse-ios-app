@@ -1,587 +1,769 @@
 import SwiftUI
-import WebKit
 import UIKit
-import Combine
+import WebKit
 
-final class StoreWebController: ObservableObject {
-    @Published private(set) var canGoBack = false
-    @Published private(set) var canGoForward = false
-    @Published private(set) var isAtHome = true
+struct StoreShellView: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> StoreViewController {
+        StoreViewController()
+    }
 
-    private weak var webView: WKWebView?
-    private var backObservation: NSKeyValueObservation?
-    private var forwardObservation: NSKeyValueObservation?
-    private var urlObservation: NSKeyValueObservation?
+    func updateUIViewController(_ controller: StoreViewController, context: Context) {
+        controller.refreshTheme()
+    }
+}
 
+final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let homeURL = URL(string: "https://ecaruse-shop.com/ar")!
+    private var webView: WKWebView!
+    private var webContainer = UIView()
+    private var topBar = UIView()
+    private var bottomBar = UIView()
+    private var loadingOverlay = UIView()
+    private var errorOverlay: UIView?
+    private var progressView = UIProgressView(progressViewStyle: .default)
 
-    func attach(_ view: WKWebView) {
-        guard webView !== view else { return }
-        webView = view
+    private var backButton: UIButton!
+    private var forwardButton: UIButton!
+    private var themeButton: UIButton!
+    private var loadingLabel = UILabel()
+    private var loadingSpinner = UIActivityIndicatorView(style: .large)
+    private var estimatedProgressObservation: NSKeyValueObservation?
 
-        backObservation = view.observe(\.canGoBack, options: [.initial, .new]) { [weak self] observed, _ in
-            DispatchQueue.main.async { self?.canGoBack = observed.canGoBack }
-        }
-        forwardObservation = view.observe(\.canGoForward, options: [.initial, .new]) { [weak self] observed, _ in
-            DispatchQueue.main.async { self?.canGoForward = observed.canGoForward }
-        }
-        urlObservation = view.observe(\.url, options: [.initial, .new]) { [weak self] observed, _ in
-            DispatchQueue.main.async {
-                self?.isAtHome = observed.url?.host == self?.homeURL.host
-                    && (observed.url?.path == "/ar" || observed.url?.path == "/ar/")
+    private var darkMode: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: "ecaruse.darkMode") == nil {
+                return true
             }
+            return UserDefaults.standard.bool(forKey: "ecaruse.darkMode")
         }
-        refreshNavigationState()
+        set {
+            UserDefaults.standard.set(newValue, forKey: "ecaruse.darkMode")
+        }
     }
 
-    func refreshNavigationState() {
-        guard let webView else {
-            canGoBack = false
-            canGoForward = false
-            return
-        }
-        canGoBack = webView.canGoBack
-        canGoForward = webView.canGoForward
-        isAtHome = webView.url?.host == homeURL.host
-            && (webView.url?.path == "/ar" || webView.url?.path == "/ar/")
+    private let gold = UIColor(red: 0.82, green: 0.70, blue: 0.47, alpha: 1)
+    private let ivory = UIColor(red: 0.94, green: 0.91, blue: 0.83, alpha: 1)
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = chromeColor
+
+        buildWebView()
+        buildChrome()
+        applyTheme()
+        observeWebView()
+
+        // Start the official store immediately. The splash is only a visual layer.
+        loadHome()
+        showLaunchSplash()
     }
 
-    func goBack() {
-        guard let webView, webView.canGoBack else { return }
+    deinit {
+        estimatedProgressObservation?.invalidate()
+    }
+
+    private var chromeColor: UIColor {
+        darkMode
+            ? UIColor(red: 0.045, green: 0.053, blue: 0.070, alpha: 1)
+            : UIColor(red: 0.985, green: 0.980, blue: 0.960, alpha: 1)
+    }
+
+    private var foregroundColor: UIColor {
+        darkMode ? ivory : UIColor(red: 0.12, green: 0.13, blue: 0.15, alpha: 1)
+    }
+
+    private func buildWebView() {
+        let configuration = WKWebViewConfiguration()
+        // The default data store is persistent: cookies and website storage survive relaunches.
+        configuration.websiteDataStore = .default()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.isOpaque = false
+        webView.backgroundColor = .white
+        webView.scrollView.backgroundColor = .white
+
+        webContainer.translatesAutoresizingMaskIntoConstraints = false
+        webContainer.backgroundColor = .white
+        view.addSubview(webContainer)
+        webContainer.addSubview(webView)
+
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: webContainer.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: webContainer.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: webContainer.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: webContainer.bottomAnchor)
+        ])
+
+        progressView.translatesAutoresizingMaskIntoConstraints = false
+        progressView.progressTintColor = gold
+        progressView.trackTintColor = UIColor.clear
+        progressView.isHidden = true
+        webContainer.addSubview(progressView)
+        NSLayoutConstraint.activate([
+            progressView.leadingAnchor.constraint(equalTo: webContainer.leadingAnchor),
+            progressView.trailingAnchor.constraint(equalTo: webContainer.trailingAnchor),
+            progressView.topAnchor.constraint(equalTo: webContainer.topAnchor),
+            progressView.heightAnchor.constraint(equalToConstant: 2)
+        ])
+    }
+
+    private func buildChrome() {
+        topBar.translatesAutoresizingMaskIntoConstraints = false
+        bottomBar.translatesAutoresizingMaskIntoConstraints = false
+        topBar.backgroundColor = chromeColor
+        bottomBar.backgroundColor = chromeColor
+        view.addSubview(topBar)
+        view.addSubview(bottomBar)
+
+        let brand = makeBrandHeader()
+        themeButton = UIButton(type: .system)
+        themeButton.translatesAutoresizingMaskIntoConstraints = false
+        themeButton.tintColor = gold
+        themeButton.addTarget(self, action: #selector(toggleTheme), for: .touchUpInside)
+        themeButton.accessibilityLabel = "تغيير مظهر التطبيق"
+
+        let headerStack = UIStackView(arrangedSubviews: [brand, UIView(), themeButton])
+        headerStack.translatesAutoresizingMaskIntoConstraints = false
+        headerStack.axis = .horizontal
+        headerStack.alignment = .center
+        headerStack.spacing = 10
+        topBar.addSubview(headerStack)
+
+        NSLayoutConstraint.activate([
+            headerStack.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 16),
+            headerStack.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -16),
+            headerStack.topAnchor.constraint(equalTo: topBar.topAnchor),
+            headerStack.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
+            themeButton.widthAnchor.constraint(equalToConstant: 42),
+            themeButton.heightAnchor.constraint(equalToConstant: 38)
+        ])
+
+        let back = makeNavigationButton(symbol: "chevron.backward", title: "رجوع", action: #selector(goBack))
+        let forward = makeNavigationButton(symbol: "chevron.forward", title: "تقدّم", action: #selector(goForward))
+        let home = makeHomeButton()
+        let account = makeNavigationButton(symbol: "person.crop.circle", title: "حسابي", action: #selector(openAccount))
+        let refresh = makeNavigationButton(symbol: "arrow.clockwise", title: "تحديث", action: #selector(reloadPage))
+
+        backButton = back
+        forwardButton = forward
+
+        let navStack = UIStackView(arrangedSubviews: [back, forward, home, account, refresh])
+        navStack.translatesAutoresizingMaskIntoConstraints = false
+        navStack.axis = .horizontal
+        navStack.alignment = .center
+        navStack.distribution = .fillEqually
+        navStack.spacing = 0
+        bottomBar.addSubview(navStack)
+
+        NSLayoutConstraint.activate([
+            navStack.leadingAnchor.constraint(equalTo: bottomBar.leadingAnchor, constant: 2),
+            navStack.trailingAnchor.constraint(equalTo: bottomBar.trailingAnchor, constant: -2),
+            navStack.topAnchor.constraint(equalTo: bottomBar.topAnchor, constant: 3),
+            navStack.bottomAnchor.constraint(equalTo: bottomBar.bottomAnchor, constant: -2)
+        ])
+
+        NSLayoutConstraint.activate([
+            topBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            topBar.heightAnchor.constraint(equalToConstant: 56),
+
+            bottomBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            bottomBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bottomBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottomBar.heightAnchor.constraint(equalToConstant: 72),
+
+            webContainer.topAnchor.constraint(equalTo: topBar.bottomAnchor),
+            webContainer.bottomAnchor.constraint(equalTo: bottomBar.topAnchor),
+            webContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+
+        let separatorTop = makeSeparator()
+        topBar.addSubview(separatorTop)
+        NSLayoutConstraint.activate([
+            separatorTop.leadingAnchor.constraint(equalTo: topBar.leadingAnchor),
+            separatorTop.trailingAnchor.constraint(equalTo: topBar.trailingAnchor),
+            separatorTop.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
+            separatorTop.heightAnchor.constraint(equalToConstant: 0.5)
+        ])
+
+        let separatorBottom = makeSeparator()
+        bottomBar.addSubview(separatorBottom)
+        NSLayoutConstraint.activate([
+            separatorBottom.leadingAnchor.constraint(equalTo: bottomBar.leadingAnchor),
+            separatorBottom.trailingAnchor.constraint(equalTo: bottomBar.trailingAnchor),
+            separatorBottom.topAnchor.constraint(equalTo: bottomBar.topAnchor),
+            separatorBottom.heightAnchor.constraint(equalToConstant: 0.5)
+        ])
+
+        loadingOverlay.translatesAutoresizingMaskIntoConstraints = false
+        loadingOverlay.backgroundColor = UIColor.white
+        webContainer.addSubview(loadingOverlay)
+
+        loadingSpinner.translatesAutoresizingMaskIntoConstraints = false
+        loadingSpinner.color = UIColor(red: 0.55, green: 0.43, blue: 0.24, alpha: 1)
+        loadingSpinner.startAnimating()
+
+        loadingLabel.translatesAutoresizingMaskIntoConstraints = false
+        loadingLabel.text = "جارٍ تحميل المتجر..."
+        loadingLabel.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+        loadingLabel.textColor = UIColor.darkGray
+
+        let loadStack = UIStackView(arrangedSubviews: [loadingSpinner, loadingLabel])
+        loadStack.translatesAutoresizingMaskIntoConstraints = false
+        loadStack.axis = .vertical
+        loadStack.alignment = .center
+        loadStack.spacing = 14
+        loadingOverlay.addSubview(loadStack)
+
+        NSLayoutConstraint.activate([
+            loadingOverlay.leadingAnchor.constraint(equalTo: webContainer.leadingAnchor),
+            loadingOverlay.trailingAnchor.constraint(equalTo: webContainer.trailingAnchor),
+            loadingOverlay.topAnchor.constraint(equalTo: webContainer.topAnchor),
+            loadingOverlay.bottomAnchor.constraint(equalTo: webContainer.bottomAnchor),
+            loadStack.centerXAnchor.constraint(equalTo: loadingOverlay.centerXAnchor),
+            loadStack.centerYAnchor.constraint(equalTo: loadingOverlay.centerYAnchor)
+        ])
+    }
+
+    private func makeSeparator() -> UIView {
+        let v = UIView()
+        v.translatesAutoresizingMaskIntoConstraints = false
+        v.backgroundColor = darkMode ? UIColor.white.withAlphaComponent(0.11) : UIColor.black.withAlphaComponent(0.08)
+        return v
+    }
+
+    private func makeBrandHeader() -> UIView {
+        let logo = makeLogoView(size: 34)
+        let title = UILabel()
+        title.text = "ECARUSE"
+        title.font = UIFont.systemFont(ofSize: 14, weight: .bold)
+        title.textColor = foregroundColor
+        title.letterSpacing(2)
+
+        let subtitle = UILabel()
+        subtitle.text = "THE OFFICIAL STORE"
+        subtitle.font = UIFont.systemFont(ofSize: 8, weight: .medium)
+        subtitle.textColor = gold
+        subtitle.letterSpacing(1.4)
+
+        let labels = UIStackView(arrangedSubviews: [title, subtitle])
+        labels.axis = .vertical
+        labels.alignment = .leading
+        labels.spacing = 1
+
+        let stack = UIStackView(arrangedSubviews: [logo, labels])
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 9
+        return stack
+    }
+
+    private func makeLogoView(size: CGFloat) -> UIView {
+        let box = UIView()
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.backgroundColor = UIColor(red: 0.035, green: 0.045, blue: 0.065, alpha: 1)
+        box.layer.cornerRadius = size * 0.24
+        box.layer.borderWidth = 1.3
+        box.layer.borderColor = gold.cgColor
+        box.layer.shadowColor = gold.cgColor
+        box.layer.shadowOpacity = 0.15
+        box.layer.shadowRadius = 7
+        box.layer.shadowOffset = CGSize(width: 0, height: 2)
+
+        let e = UILabel()
+        e.translatesAutoresizingMaskIntoConstraints = false
+        e.text = "E"
+        e.textAlignment = .center
+        e.font = UIFont(name: "Georgia-Bold", size: size * 0.64) ?? UIFont.boldSystemFont(ofSize: size * 0.64)
+        e.textColor = ivory
+
+        box.addSubview(e)
+        NSLayoutConstraint.activate([
+            box.widthAnchor.constraint(equalToConstant: size),
+            box.heightAnchor.constraint(equalToConstant: size),
+            e.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+            e.centerYAnchor.constraint(equalTo: box.centerYAnchor, constant: -size * 0.03)
+        ])
+
+        if size > 60 {
+            let name = UILabel()
+            name.translatesAutoresizingMaskIntoConstraints = false
+            name.text = "ECARUSE"
+            name.font = UIFont.systemFont(ofSize: size * 0.085, weight: .bold)
+            name.textColor = gold
+            name.textAlignment = .center
+            name.letterSpacing(size * 0.008)
+            box.addSubview(name)
+            NSLayoutConstraint.activate([
+                name.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+                name.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -size * 0.12)
+            ])
+        }
+        return box
+    }
+
+    private func makeNavigationButton(symbol: String, title: String, action: Selector) -> UIButton {
+        var config = UIButton.Configuration.plain()
+        config.image = UIImage(systemName: symbol)
+        config.title = title
+        config.imagePlacement = .top
+        config.imagePadding = 4
+        config.baseForegroundColor = foregroundColor
+        config.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 2, bottom: 4, trailing: 2)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var outgoing = incoming
+            outgoing.font = UIFont.systemFont(ofSize: 10, weight: .medium)
+            return outgoing
+        }
+
+        let button = UIButton(type: .system)
+        button.configuration = config
+        button.addTarget(self, action: action, for: .touchUpInside)
+        button.accessibilityLabel = title
+        return button
+    }
+
+    private func makeHomeButton() -> UIButton {
+        let button = UIButton(type: .custom)
+        let logo = makeLogoView(size: 47)
+        logo.translatesAutoresizingMaskIntoConstraints = false
+        let title = UILabel()
+        title.translatesAutoresizingMaskIntoConstraints = false
+        title.text = "الرئيسية"
+        title.font = UIFont.systemFont(ofSize: 10, weight: .semibold)
+        title.textColor = foregroundColor
+        title.textAlignment = .center
+
+        button.addSubview(logo)
+        button.addSubview(title)
+        NSLayoutConstraint.activate([
+            logo.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+            logo.topAnchor.constraint(equalTo: button.topAnchor, constant: -8),
+            title.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+            title.topAnchor.constraint(equalTo: logo.bottomAnchor, constant: 2),
+            title.bottomAnchor.constraint(lessThanOrEqualTo: button.bottomAnchor, constant: -1)
+        ])
+        button.accessibilityLabel = "العودة إلى متجر ECARUSE"
+        button.addTarget(self, action: #selector(goHome), for: .touchUpInside)
+        return button
+    }
+
+    private func applyTheme() {
+        view.backgroundColor = chromeColor
+        topBar.backgroundColor = chromeColor
+        bottomBar.backgroundColor = chromeColor
+        themeButton?.setImage(UIImage(systemName: darkMode ? "sun.max.fill" : "moon.stars.fill"), for: .normal)
+        themeButton?.tintColor = gold
+        backButton?.tintColor = foregroundColor
+        forwardButton?.tintColor = foregroundColor
+        webView?.overrideUserInterfaceStyle = darkMode ? .dark : .light
+    }
+
+    func refreshTheme() {
+        guard isViewLoaded else { return }
+        applyTheme()
+    }
+
+    @objc private func toggleTheme() {
+        darkMode.toggle()
+        applyTheme()
+    }
+
+    @objc private func goBack() {
+        guard webView.canGoBack else { return }
         webView.goBack()
     }
 
-    func goForward() {
-        guard let webView, webView.canGoForward else { return }
+    @objc private func goForward() {
+        guard webView.canGoForward else { return }
         webView.goForward()
     }
 
-    func goHome() {
-        guard let webView else { return }
-        webView.load(URLRequest(url: homeURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 40))
+    @objc private func goHome() {
+        loadHome()
     }
 
-    func reload() {
-        guard let webView else { return }
+    @objc private func reloadPage() {
         if webView.url == nil {
-            goHome()
+            loadHome()
         } else {
             webView.reload()
         }
     }
 
-    func openAccount() {
-        guard let webView else { return }
+    @objc private func openAccount() {
         let script = """
         (() => {
           const host = document.querySelector('salla-user-menu');
           const candidates = [];
+          if (host && host.shadowRoot) {
+            candidates.push(...host.shadowRoot.querySelectorAll('button,[role="button"],a'));
+          }
           if (host) {
-            if (host.shadowRoot) {
-              candidates.push(...host.shadowRoot.querySelectorAll('button,[role="button"],a'));
-            }
             candidates.push(...host.querySelectorAll('button[slot="login-btn"],button,[role="button"],a'));
           }
-          const trigger = candidates.find(el => {
+          const visible = candidates.find(el => {
             const r = el.getBoundingClientRect();
             return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
           });
-          if (trigger) {
-            trigger.click();
-            return 'account-menu';
-          }
-          if (window.salla && window.salla.event && typeof window.salla.event.dispatch === 'function') {
+          if (visible) { visible.click(); return 'clicked'; }
+          if (window.salla?.event?.dispatch) {
             window.salla.event.dispatch('login::open');
-            return 'login-modal';
+            return 'dispatched';
           }
-          return 'account-control-unavailable';
+          return 'not-found';
         })();
         """
-        webView.evaluateJavaScript(script) { [weak webView] result, _ in
-            if let value = result as? String, value == "account-control-unavailable" {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                    webView?.evaluateJavaScript("window.salla?.event?.dispatch?.('login::open');", completionHandler: nil)
-                }
-            }
-        }
-    }
-
-    func setInterfaceStyle(dark: Bool) {
-        webView?.overrideUserInterfaceStyle = dark ? .dark : .light
-    }
-}
-
-struct StoreShellView: View {
-    @StateObject private var controller = StoreWebController()
-    @AppStorage("ecaruse.darkMode") private var darkMode = true
-    @State private var isLoading = true
-    @State private var loadError: String?
-    @State private var showSplash = true
-
-    private var pageBackground: Color { darkMode ? Color(red: 0.035, green: 0.045, blue: 0.065) : Color(red: 0.975, green: 0.972, blue: 0.958) }
-    private var chromeBackground: Color { darkMode ? Color(red: 0.055, green: 0.067, blue: 0.090) : Color.white }
-    private var primaryText: Color { darkMode ? Color(red: 0.95, green: 0.93, blue: 0.88) : Color(red: 0.11, green: 0.13, blue: 0.16) }
-    private var mutedText: Color { darkMode ? Color(red: 0.60, green: 0.62, blue: 0.65) : Color(red: 0.43, green: 0.45, blue: 0.48) }
-    private let gold = Color(red: 0.79, green: 0.66, blue: 0.40)
-
-    var body: some View {
-        ZStack {
-            pageBackground.ignoresSafeArea()
-
-            // Keep the real store WebView alive and loading behind the launch screen.
-            // This avoids delaying WebKit creation until after the splash has disappeared.
-            storeContent
-
-            if showSplash {
-                LaunchSplash()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
-                    .zIndex(10)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .environment(\.layoutDirection, .leftToRight)
-        .preferredColorScheme(darkMode ? .dark : .light)
-        .onAppear {
-            // A main-queue deadline is deliberately used instead of a view task,
-            // so navigation/screen updates cannot cancel the splash dismissal.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
-                withAnimation(.easeOut(duration: 0.28)) {
-                    showSplash = false
-                }
-            }
-        }
-    }
-
-    private var storeContent: some View {
-        VStack(spacing: 0) {
-            topBar
-
-            ZStack(alignment: .top) {
-                pageBackground
-                StoreWebView(
-                    controller: controller,
-                    isLoading: $isLoading,
-                    loadError: $loadError,
-                    darkMode: darkMode
+        webView.evaluateJavaScript(script) { [weak self] result, _ in
+            if (result as? String) == "not-found" {
+                self?.webView.evaluateJavaScript(
+                    "window.salla && window.salla.event && window.salla.event.dispatch('login::open');",
+                    completionHandler: nil
                 )
-                .background(pageBackground)
-
-                if isLoading {
-                    ProgressView()
-                        .progressViewStyle(.linear)
-                        .tint(gold)
-                        .frame(maxWidth: .infinity, alignment: .top)
-                        .allowsHitTesting(false)
-                }
-
-                if let loadError, !isLoading {
-                    errorCard(message: loadError)
-                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(pageBackground.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomBar
         }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            LogoMark(size: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("ECARUSE")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .tracking(2.2)
-                    .foregroundColor(primaryText)
-                Text("THE OFFICIAL STORE")
-                    .font(.system(size: 8, weight: .medium))
-                    .tracking(1.5)
-                    .foregroundColor(mutedText)
-            }
-
-            Spacer()
-
-            Button {
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    darkMode.toggle()
-                }
-                controller.setInterfaceStyle(dark: darkMode)
-            } label: {
-                Image(systemName: darkMode ? "sun.max.fill" : "moon.stars.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(gold)
-                    .frame(width: 42, height: 38)
-                    .background(darkMode ? Color.white.opacity(0.07) : Color.black.opacity(0.045))
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(gold.opacity(0.28), lineWidth: 0.8))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(darkMode ? "\u{0625}\u{064A}\u{0642}\u{0627}\u{0641} \u{0627}\u{0644}\u{0648}\u{0636}\u{0639} \u{0627}\u{0644}\u{062F}\u{0627}\u{0643}\u{0646}" : "\u{062A}\u{0634}\u{063A}\u{064A}\u{0644} \u{0627}\u{0644}\u{0648}\u{0636}\u{0639} \u{0627}\u{0644}\u{062F}\u{0627}\u{0643}\u{0646}")
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 54)
-        .background(chromeBackground)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(darkMode ? Color.white.opacity(0.07) : Color.black.opacity(0.07)).frame(height: 0.5)
-        }
-    }
-
-    private var bottomBar: some View {
-        HStack(alignment: .center, spacing: 0) {
-            navigationItem(
-                system: "chevron.backward",
-                title: "\u{0631}\u{062C}\u{0648}\u{0639}",
-                enabled: controller.canGoBack,
-                action: controller.goBack
-            )
-
-            navigationItem(
-                system: "chevron.forward",
-                title: "\u{062A}\u{0642}\u{062F}\u{0651}\u{0645}",
-                enabled: controller.canGoForward,
-                action: controller.goForward
-            )
-
-            Button(action: controller.goHome) {
-                VStack(spacing: 1) {
-                    LogoMark(size: 53)
-                        .shadow(color: gold.opacity(0.25), radius: 9, y: 4)
-                    Text("\u{0627}\u{0644}\u{0631}\u{0626}\u{064A}\u{0633}\u{064A}\u{0629}")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(primaryText)
-                        .offset(y: -1)
-                }
-                .frame(maxWidth: .infinity, minHeight: 70)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .offset(y: -12)
-            .accessibilityLabel("\u{0627}\u{0644}\u{0639}\u{0648}\u{062F}\u{0629} \u{0625}\u{0644}\u{0649} \u{0645}\u{062A}\u{062C}\u{0631} ECARUSE")
-
-            navigationItem(
-                system: "person.crop.circle",
-                title: "\u{062D}\u{0633}\u{0627}\u{0628}\u{064A}",
-                enabled: true,
-                action: controller.openAccount
-            )
-
-            navigationItem(
-                system: "arrow.clockwise",
-                title: "\u{062A}\u{062D}\u{062F}\u{064A}\u{062B}",
-                enabled: true,
-                action: controller.reload
-            )
-        }
-        .padding(.top, 10)
-        .padding(.bottom, 7)
-        .background(chromeBackground)
-        .overlay(alignment: .top) {
-            Rectangle().fill(darkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.08)).frame(height: 0.5)
-        }
-        .background(chromeBackground.ignoresSafeArea(edges: .bottom))
-    }
-
-    private func navigationItem(
-        system: String,
-        title: String,
-        enabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: system)
-                    .font(.system(size: 19, weight: .medium))
-                    .frame(height: 23)
-                Text(title)
-                    .font(.system(size: 10, weight: .medium))
-            }
-            .foregroundColor(enabled ? primaryText : mutedText.opacity(0.38))
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(title)
-    }
-
-    private func errorCard(message: String) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: "wifi.exclamationmark")
-                .font(.system(size: 30, weight: .regular))
-                .foregroundColor(gold)
-            Text("\u{062A}\u{0639}\u{0630}\u{0631} \u{062A}\u{062D}\u{0645}\u{064A}\u{0644} \u{0627}\u{0644}\u{0645}\u{062A}\u{062C}\u{0631}")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(primaryText)
-            Text(message)
-                .font(.system(size: 12))
-                .multilineTextAlignment(.center)
-                .foregroundColor(mutedText)
-                .lineLimit(3)
-            Button(action: controller.reload) {
-                Label("\u{0625}\u{0639}\u{0627}\u{062F}\u{0629} \u{0627}\u{0644}\u{0645}\u{062D}\u{0627}\u{0648}\u{0644}\u{0629}", systemImage: "arrow.clockwise")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(Color.black)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .background(gold)
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(24)
-        .frame(maxWidth: 300)
-        .background(chromeBackground.opacity(0.97))
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(gold.opacity(0.25), lineWidth: 1))
-        .shadow(color: .black.opacity(0.14), radius: 22, y: 10)
-        .padding(26)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-private struct StoreWebView: UIViewRepresentable {
-    @ObservedObject var controller: StoreWebController
-    @Binding var isLoading: Bool
-    @Binding var loadError: String?
-    let darkMode: Bool
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(controller: controller, isLoading: $isLoading, loadError: $loadError)
-    }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        // A persistent website data store keeps the store's cookies and local storage across launches.
-        configuration.websiteDataStore = .default()
-        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
-
-        let view = WKWebView(frame: .zero, configuration: configuration)
-        view.navigationDelegate = context.coordinator
-        view.uiDelegate = context.coordinator
-        view.allowsBackForwardNavigationGestures = true
-        view.scrollView.contentInsetAdjustmentBehavior = .automatic
-        view.isOpaque = false
-        view.backgroundColor = UIColor.systemBackground
-        view.scrollView.backgroundColor = UIColor.systemBackground
-        view.overrideUserInterfaceStyle = darkMode ? .dark : .light
-
-        DispatchQueue.main.async {
-            controller.attach(view)
-        }
-
-        let startURL = URL(string: "https://ecaruse-shop.com/ar")!
-        var request = URLRequest(url: startURL, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
+    private func loadHome() {
+        var request = URLRequest(url: homeURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 40)
         request.httpShouldHandleCookies = true
-        view.load(request)
-        return view
+        loadingOverlay.isHidden = false
+        loadingSpinner.startAnimating()
+        errorOverlay?.removeFromSuperview()
+        errorOverlay = nil
+        webView.load(request)
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {
-        uiView.overrideUserInterfaceStyle = darkMode ? .dark : .light
-        controller.refreshNavigationState()
+    private func observeWebView() {
+        estimatedProgressObservation = webView.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] web, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.progressView.isHidden = web.estimatedProgress >= 1
+                self.progressView.setProgress(Float(web.estimatedProgress), animated: true)
+            }
+        }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-        private let controller: StoreWebController
-        @Binding private var isLoading: Bool
-        @Binding private var loadError: String?
+    private func showLaunchSplash() {
+        let splash = UIView()
+        splash.translatesAutoresizingMaskIntoConstraints = false
+        splash.backgroundColor = UIColor(red: 0.018, green: 0.022, blue: 0.030, alpha: 1)
+        splash.isUserInteractionEnabled = true
+        view.addSubview(splash)
+        NSLayoutConstraint.activate([
+            splash.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            splash.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            splash.topAnchor.constraint(equalTo: view.topAnchor),
+            splash.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
 
-        init(controller: StoreWebController, isLoading: Binding<Bool>, loadError: Binding<String?>) {
-            self.controller = controller
-            _isLoading = isLoading
-            _loadError = loadError
+        let glow = UIView()
+        glow.translatesAutoresizingMaskIntoConstraints = false
+        glow.backgroundColor = gold.withAlphaComponent(0.075)
+        glow.layer.cornerRadius = 120
+        glow.layer.shadowColor = gold.cgColor
+        glow.layer.shadowOpacity = 0.20
+        glow.layer.shadowRadius = 55
+        splash.addSubview(glow)
+
+        let ringView = UIView()
+        ringView.translatesAutoresizingMaskIntoConstraints = false
+        splash.addSubview(ringView)
+
+        let ring = CAShapeLayer()
+        ring.frame = CGRect(x: 0, y: 0, width: 174, height: 174)
+        ring.path = UIBezierPath(ovalIn: ring.bounds.insetBy(dx: 3, dy: 3)).cgPath
+        ring.fillColor = UIColor.clear.cgColor
+        ring.strokeColor = gold.cgColor
+        ring.lineWidth = 2.8
+        ring.lineCap = .round
+        ring.strokeStart = 0
+        ring.strokeEnd = 1
+        ringView.layer.addSublayer(ring)
+
+        let logo = makeLogoView(size: 104)
+        logo.translatesAutoresizingMaskIntoConstraints = false
+        ringView.addSubview(logo)
+
+        let brand = UILabel()
+        brand.translatesAutoresizingMaskIntoConstraints = false
+        brand.text = "ECARUSE"
+        brand.font = UIFont(name: "Georgia", size: 27) ?? UIFont.systemFont(ofSize: 27, weight: .semibold)
+        brand.textColor = ivory
+        brand.textAlignment = .center
+        brand.letterSpacing(5.5)
+
+        let subtitle = UILabel()
+        subtitle.translatesAutoresizingMaskIntoConstraints = false
+        subtitle.text = "THE OFFICIAL STORE"
+        subtitle.font = UIFont.systemFont(ofSize: 9, weight: .medium)
+        subtitle.textColor = gold
+        subtitle.textAlignment = .center
+        subtitle.letterSpacing(3.0)
+
+        let track = UIView()
+        track.translatesAutoresizingMaskIntoConstraints = false
+        track.backgroundColor = gold.withAlphaComponent(0.15)
+        track.layer.cornerRadius = 1.5
+
+        let fill = UIView()
+        fill.translatesAutoresizingMaskIntoConstraints = false
+        fill.backgroundColor = gold
+        fill.layer.cornerRadius = 1.5
+        track.addSubview(fill)
+
+        let status = UILabel()
+        status.translatesAutoresizingMaskIntoConstraints = false
+        status.text = "PREPARING YOUR STORE"
+        status.font = UIFont.systemFont(ofSize: 8, weight: .medium)
+        status.textColor = ivory.withAlphaComponent(0.55)
+        status.textAlignment = .center
+        status.letterSpacing = 2.2
+
+        splash.addSubview(brand)
+        splash.addSubview(subtitle)
+        splash.addSubview(track)
+        splash.addSubview(status)
+        let fillWidthConstraint = fill.widthAnchor.constraint(equalToConstant: 0)
+
+        NSLayoutConstraint.activate([
+            glow.centerXAnchor.constraint(equalTo: splash.centerXAnchor),
+            glow.centerYAnchor.constraint(equalTo: splash.centerYAnchor, constant: -5),
+            glow.widthAnchor.constraint(equalToConstant: 240),
+            glow.heightAnchor.constraint(equalToConstant: 240),
+
+            ringView.centerXAnchor.constraint(equalTo: splash.centerXAnchor),
+            ringView.centerYAnchor.constraint(equalTo: splash.centerYAnchor, constant: -75),
+            ringView.widthAnchor.constraint(equalToConstant: 174),
+            ringView.heightAnchor.constraint(equalToConstant: 174),
+            logo.centerXAnchor.constraint(equalTo: ringView.centerXAnchor),
+            logo.centerYAnchor.constraint(equalTo: ringView.centerYAnchor),
+            logo.widthAnchor.constraint(equalToConstant: 104),
+            logo.heightAnchor.constraint(equalToConstant: 104),
+
+            brand.topAnchor.constraint(equalTo: ringView.bottomAnchor, constant: 26),
+            brand.centerXAnchor.constraint(equalTo: splash.centerXAnchor),
+            subtitle.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 8),
+            subtitle.centerXAnchor.constraint(equalTo: splash.centerXAnchor),
+            track.topAnchor.constraint(equalTo: subtitle.bottomAnchor, constant: 30),
+            track.centerXAnchor.constraint(equalTo: splash.centerXAnchor),
+            track.widthAnchor.constraint(equalToConstant: 148),
+            track.heightAnchor.constraint(equalToConstant: 3),
+            fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
+            fill.topAnchor.constraint(equalTo: track.topAnchor),
+            fill.bottomAnchor.constraint(equalTo: track.bottomAnchor),
+            fillWidthConstraint,
+            status.topAnchor.constraint(equalTo: track.bottomAnchor, constant: 11),
+            status.centerXAnchor.constraint(equalTo: splash.centerXAnchor)
+        ])
+
+        view.bringSubviewToFront(splash)
+
+        let ringAnimation = CABasicAnimation(keyPath: "strokeEnd")
+        ringAnimation.fromValue = 0.01
+        ringAnimation.toValue = 1
+        ringAnimation.duration = 2.15
+        ringAnimation.timingFunction = CAMediaTimingFunction(name: .linear)
+        ringAnimation.fillMode = .forwards
+        ringAnimation.isRemovedOnCompletion = false
+        ring.add(ringAnimation, forKey: "ecaruse-progress")
+
+        logo.transform = CGAffineTransform(scaleX: 0.88, y: 0.88)
+        logo.alpha = 0.72
+        fill.alpha = 0.8
+        UIView.animate(withDuration: 2.15, delay: 0, options: [.curveLinear]) {
+            fillWidthConstraint.constant = 148
+            fill.backgroundColor = self.ivory
+            splash.layoutIfNeeded()
         }
 
-        private func syncState() {
-            controller.refreshNavigationState()
+        UIView.animate(withDuration: 0.48, delay: 0.03, options: [.curveEaseOut]) {
+            logo.transform = .identity
+            logo.alpha = 1
         }
 
-        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            isLoading = true
-            loadError = nil
-            syncState()
+        // This timer belongs to UIKit, not a SwiftUI task, and it always removes the overlay.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.45) { [weak splash] in
+            guard let splash else { return }
+            UIView.animate(withDuration: 0.22, animations: {
+                splash.alpha = 0
+            }, completion: { _ in
+                splash.removeFromSuperview()
+            })
         }
+    }
 
-        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-            syncState()
+    private func showError(_ error: Error) {
+        loadingSpinner.stopAnimating()
+        loadingOverlay.isHidden = true
+        errorOverlay?.removeFromSuperview()
+
+        let card = UIView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.backgroundColor = chromeColor
+        card.layer.cornerRadius = 18
+        card.layer.borderWidth = 1
+        card.layer.borderColor = gold.withAlphaComponent(0.35).cgColor
+
+        let title = UILabel()
+        title.translatesAutoresizingMaskIntoConstraints = false
+        title.text = "تعذّر تحميل المتجر"
+        title.textColor = foregroundColor
+        title.font = UIFont.systemFont(ofSize: 17, weight: .semibold)
+        title.textAlignment = .center
+
+        let detail = UILabel()
+        detail.translatesAutoresizingMaskIntoConstraints = false
+        detail.text = error.localizedDescription
+        detail.textColor = foregroundColor.withAlphaComponent(0.7)
+        detail.font = UIFont.systemFont(ofSize: 12)
+        detail.textAlignment = .center
+        detail.numberOfLines = 3
+
+        let retry = UIButton(type: .system)
+        retry.translatesAutoresizingMaskIntoConstraints = false
+        retry.setTitle("إعادة المحاولة", for: .normal)
+        retry.setTitleColor(UIColor.black, for: .normal)
+        retry.backgroundColor = gold
+        retry.layer.cornerRadius = 18
+        retry.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        retry.addTarget(self, action: #selector(reloadPage), for: .touchUpInside)
+
+        card.addSubview(title)
+        card.addSubview(detail)
+        card.addSubview(retry)
+        webContainer.addSubview(card)
+
+        NSLayoutConstraint.activate([
+            card.centerXAnchor.constraint(equalTo: webContainer.centerXAnchor),
+            card.centerYAnchor.constraint(equalTo: webContainer.centerYAnchor),
+            card.leadingAnchor.constraint(greaterThanOrEqualTo: webContainer.leadingAnchor, constant: 24),
+            card.trailingAnchor.constraint(lessThanOrEqualTo: webContainer.trailingAnchor, constant: -24),
+            card.widthAnchor.constraint(lessThanOrEqualToConstant: 310),
+
+            title.topAnchor.constraint(equalTo: card.topAnchor, constant: 22),
+            title.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
+            title.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
+
+            detail.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 12),
+            detail.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
+            detail.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
+
+            retry.topAnchor.constraint(equalTo: detail.bottomAnchor, constant: 18),
+            retry.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+            retry.widthAnchor.constraint(equalToConstant: 145),
+            retry.heightAnchor.constraint(equalToConstant: 38),
+            retry.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -18)
+        ])
+        errorOverlay = card
+    }
+
+    private func updateNavigationButtons() {
+        backButton?.isEnabled = webView?.canGoBack ?? false
+        backButton?.alpha = (webView?.canGoBack ?? false) ? 1 : 0.38
+        forwardButton?.isEnabled = webView?.canGoForward ?? false
+        forwardButton?.alpha = (webView?.canGoForward ?? false) ? 1 : 0.38
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        loadingOverlay.isHidden = false
+        loadingSpinner.startAnimating()
+        progressView.isHidden = false
+        progressView.setProgress(0.05, animated: false)
+        errorOverlay?.removeFromSuperview()
+        errorOverlay = nil
+        updateNavigationButtons()
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        updateNavigationButtons()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loadingSpinner.stopAnimating()
+        loadingOverlay.isHidden = true
+        progressView.setProgress(1, animated: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            self.progressView.isHidden = true
         }
+        updateNavigationButtons()
+    }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            isLoading = false
-            loadError = nil
-            syncState()
-        }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        showError(error)
+        updateNavigationButtons()
+    }
 
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            isLoading = false
-            loadError = error.localizedDescription
-            syncState()
-        }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        showError(error)
+        updateNavigationButtons()
+    }
 
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            isLoading = false
-            loadError = error.localizedDescription
-            syncState()
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard let url = navigationAction.request.url,
-                  let scheme = url.scheme?.lowercased() else {
-                decisionHandler(.allow)
-                return
-            }
-
-            if ["tel", "mailto", "sms", "whatsapp"].contains(scheme) {
-                decisionHandler(.cancel)
-                UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                return
-            }
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = navigationAction.request.url,
+              let scheme = url.scheme?.lowercased() else {
             decisionHandler(.allow)
+            return
         }
 
-        // Store links that request a new window (including some checkout flows) stay inside this app.
-        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if navigationAction.targetFrame == nil {
-                webView.load(navigationAction.request)
-            }
-            return nil
+        if ["tel", "mailto", "sms", "whatsapp"].contains(scheme) {
+            decisionHandler(.cancel)
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            return
         }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.targetFrame == nil {
+            webView.load(navigationAction.request)
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let alert = UIAlertController(title: "ECARUSE", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "حسنًا", style: .default) { _ in completionHandler() })
+        present(alert, animated: true)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = UIAlertController(title: "ECARUSE", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel) { _ in completionHandler(false) })
+        alert.addAction(UIAlertAction(title: "موافق", style: .default) { _ in completionHandler(true) })
+        present(alert, animated: true)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+                 defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping (String?) -> Void) {
+        let alert = UIAlertController(title: "ECARUSE", message: prompt, preferredStyle: .alert)
+        alert.addTextField { $0.text = defaultText }
+        alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel) { _ in completionHandler(nil) })
+        alert.addAction(UIAlertAction(title: "موافق", style: .default) { _ in
+            completionHandler(alert.textFields?.first?.text)
+        })
+        present(alert, animated: true)
     }
 }
 
-private struct LogoMark: View {
-    let size: CGFloat
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color(red: 0.08, green: 0.10, blue: 0.14), Color(red: 0.025, green: 0.035, blue: 0.055)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-                .stroke(
-                    LinearGradient(colors: [Color(red: 0.94, green: 0.81, blue: 0.55), Color(red: 0.55, green: 0.42, blue: 0.21)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: max(1, size * 0.025)
-                )
-                .padding(size * 0.07)
-            Text("E")
-                .font(.system(size: size * 0.66, weight: .bold, design: .serif))
-                .foregroundStyle(
-                    LinearGradient(colors: [Color(red: 1.0, green: 0.93, blue: 0.76), Color(red: 0.79, green: 0.66, blue: 0.40)], startPoint: .top, endPoint: .bottom)
-                )
-                .offset(y: -size * 0.025)
-            if size > 40 {
-                Text("ECARUSE")
-                    .font(.system(size: size * 0.085, weight: .bold, design: .rounded))
-                    .tracking(size * 0.012)
-                    .foregroundColor(Color(red: 0.86, green: 0.74, blue: 0.49))
-                    .offset(y: size * 0.33)
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct LaunchSplash: View {
-    @State private var progress: CGFloat = 0
-
-    private let gold = Color(red: 0.82, green: 0.70, blue: 0.47)
-    private let ivory = Color(red: 0.94, green: 0.91, blue: 0.83)
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.018, green: 0.022, blue: 0.030),
-                        Color(red: 0.060, green: 0.058, blue: 0.050),
-                        Color(red: 0.022, green: 0.026, blue: 0.034)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
-                RadialGradient(
-                    colors: [gold.opacity(0.14), .clear],
-                    center: .center,
-                    startRadius: 8,
-                    endRadius: 230
-                )
-
-                VStack(spacing: 22) {
-                    ZStack {
-                        Circle()
-                            .stroke(gold.opacity(0.18), lineWidth: 2.5)
-
-                        Circle()
-                            .trim(from: 0, to: max(progress, 0.015))
-                            .stroke(
-                                AngularGradient(
-                                    colors: [gold.opacity(0.25), gold, ivory, gold],
-                                    center: .center
-                                ),
-                                style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
-                            )
-                            .rotationEffect(.degrees(-90))
-                            .shadow(color: gold.opacity(0.45), radius: 7)
-
-                        LogoMark(size: 82)
-                            .shadow(color: gold.opacity(0.23), radius: 18, y: 5)
-                    }
-                    .frame(width: 124, height: 124)
-
-                    VStack(spacing: 8) {
-                        Text("ECARUSE")
-                            .font(.system(size: 25, weight: .semibold, design: .serif))
-                            .tracking(5.5)
-                            .foregroundStyle(
-                                LinearGradient(colors: [ivory, gold], startPoint: .top, endPoint: .bottom)
-                            )
-
-                        Text("THE OFFICIAL STORE")
-                            .font(.system(size: 9, weight: .medium, design: .rounded))
-                            .tracking(3.1)
-                            .foregroundColor(gold.opacity(0.78))
-                    }
-
-                    VStack(spacing: 9) {
-                        Capsule()
-                            .fill(gold.opacity(0.15))
-                            .frame(width: 116, height: 2.5)
-                            .overlay(alignment: .leading) {
-                                Capsule()
-                                    .fill(gold)
-                                    .frame(width: 116 * progress, height: 2.5)
-                                    .shadow(color: gold.opacity(0.6), radius: 4)
-                            }
-
-                        Text("PREPARING YOUR STORE")
-                            .font(.system(size: 8, weight: .medium, design: .rounded))
-                            .tracking(2.2)
-                            .foregroundColor(ivory.opacity(0.55))
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height)
-        }
-        .background(Color(red: 0.018, green: 0.022, blue: 0.030))
-        .ignoresSafeArea()
-        .onAppear {
-            progress = 0
-            withAnimation(.linear(duration: 2.15)) {
-                progress = 1
-            }
-        }
-        .accessibilityLabel("ECARUSE")
+private extension UILabel {
+    func letterSpacing(_ value: CGFloat) {
+        guard let text else { return }
+        let paragraph = NSMutableAttributedString(string: text)
+        paragraph.addAttribute(.kern, value: value, range: NSRange(location: 0, length: (text as NSString).length))
+        attributedText = paragraph
     }
 }
