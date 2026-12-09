@@ -1,0 +1,44 @@
+name: Build ECARUSE iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app
+        run: |
+          xcodebuild \
+            -project ECARUSE.xcodeproj \
+            -scheme ECARUSE \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/ECARUSE.app Payload/ECARUSE.app
+          /usr/bin/zip -qry ECARUSE-iOS-Install.ipa Payload
+
+      - name: Upload installable IPA package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ECARUSE-iOS-Install
+          path: ECARUSE-iOS-Install.ipa
+          if-no-files-found: error
+          retention-days: 7
