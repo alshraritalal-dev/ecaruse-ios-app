@@ -452,10 +452,34 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
           }
           function isWhite(value) {
             if (!value || value === 'transparent') return false;
-            const p = value.match(/[0-9.]+/g);
-            if (!p || p.length < 3) return false;
-            const r=+p[0], g=+p[1], b=+p[2], a=p.length>3?+p[3]:1;
-            return a>.08 && Math.min(r,g,b)>=218 && Math.max(r,g,b)-Math.min(r,g,b)<=48;
+            const v = String(value).trim().toLowerCase();
+            const values = (v.match(/-?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)%?/g) || []).map(x => parseFloat(x));
+            if (v.startsWith('oklab(') && values.length >= 3) {
+              const alpha = v.includes('/') && values.length > 3 ? values[3] : 1;
+              return alpha > .08 && values[0] >= .86 && Math.hypot(values[1], values[2]) <= .15;
+            }
+            if (v.startsWith('oklch(') && values.length >= 2) {
+              const alpha = v.includes('/') && values.length > 2 ? values[2] : 1;
+              return alpha > .08 && values[0] >= .86 && values[1] <= .16;
+            }
+            if (v.startsWith('lab(') && values.length >= 3) {
+              const alpha = v.includes('/') && values.length > 3 ? values[3] : 1;
+              return alpha > .08 && values[0] >= 88 && Math.hypot(values[1], values[2]) <= 20;
+            }
+            if (v.startsWith('lch(') && values.length >= 2) {
+              const alpha = v.includes('/') && values.length > 2 ? values[2] : 1;
+              return alpha > .08 && values[0] >= 88 && values[1] <= 20;
+            }
+            if ((v.startsWith('rgb(') || v.startsWith('rgba(')) && values.length >= 3) {
+              const alpha = values.length > 3 ? values[3] : 1;
+              return alpha > .08 && Math.min(values[0],values[1],values[2]) >= 218 &&
+                Math.max(values[0],values[1],values[2])-Math.min(values[0],values[1],values[2]) <= 48;
+            }
+            if ((v.startsWith('hsl(') || v.startsWith('hsla(')) && values.length >= 3) {
+              const alpha = values.length > 3 ? values[3] : 1;
+              return alpha > .08 && values[1] <= 8 && values[2] >= 86;
+            }
+            return false;
           }
           function paint(el) {
             if (!dark || !el || el.nodeType!==1 || el.hasAttribute('data-ecaruse-painted')) return;
