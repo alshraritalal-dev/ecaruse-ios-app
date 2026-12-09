@@ -422,6 +422,15 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
           const styleID = 'ecaruse-native-dark-theme';
           const tracked = new WeakSet();
           const shadowRoots = [];
+          const lightCss = [
+            ':root,html,body{min-height:100%!important;background:#fff!important;background-color:#fff!important;color:#171717!important;color-scheme:light!important}',
+            'body#app,.app-inner,.top-navbar,#mainnav,.main-nav-container,main,.store-footer,.store-footer__inner{background-color:#fff!important;color:#171717!important}',
+            'body :is(.s-product-card,.s-product-card-content,.s-product-card-details,.s-product-card-image,.s-product-card-footer,.s-product-card-add-to-cart,[class*="product-card"],[class*="product-card-content"],[class*="product-card-details"]){background-color:#fff!important;color:#171717!important}',
+            'body :is(#mobile-menu,[role="dialog"],[role="menu"],[aria-modal="true"],salla-side-menu,salla-menu,.s-side-menu,.s-mobile-menu,.s-menu,.s-drawer,.s-offcanvas,.s-modal,.modal,.modal-content,[class*="drawer"],[class*="sidebar"],[class*="offcanvas"],[class*="side-menu"],[class*="mobile-menu"],[class*="menu-panel"]){background:#fff!important;background-color:#fff!important;color:#171717!important;opacity:1!important}',
+            'body :is(input,textarea,select,[contenteditable="true"]){background:#fff!important;background-color:#fff!important;color:#171717!important;border-color:#dedbd3!important}',
+            'body,body *:not(img):not(picture):not(video):not(canvas):not(svg):not(path){color-scheme:light}',
+            'body a,body a *{color:inherit}'
+          ].join(String.fromCharCode(10));
           const css = [
             ':root{color-scheme:dark!important}',
             'html,body{min-height:100%!important;background:#0b0d10!important;background-color:#0b0d10!important;color:#eee8dc!important;color-scheme:dark!important}',
@@ -549,13 +558,26 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
           function setTheme(value) {
             dark=!!value;
             if(!dark){
+              // Restore every inline surface saved by the dark painter, then
+              // keep a deliberate light stylesheet active. This is more
+              // reliable in WKWebView than removing the stylesheet entirely:
+              // transparent page wrappers would otherwise show a dark native
+              // WebView underlay on iOS.
               restore(document); shadowRoots.forEach(restore);
-              const style=document.getElementById(styleID);if(style)style.remove();
-              if(document.documentElement){
-                document.documentElement.classList.remove('ecaruse-native-dark');
-                document.documentElement.style.removeProperty('color-scheme');
-                document.documentElement.style.removeProperty('background-color');
+              const root=document.documentElement;
+              if(root){
+                root.classList.remove('ecaruse-native-dark');
+                root.style.removeProperty('color-scheme');
+                root.style.removeProperty('background-color');
               }
+              let style=document.getElementById(styleID);
+              if(!style){
+                style=document.createElement('style');
+                style.id=styleID;
+                (document.head||root).appendChild(style);
+              }
+              style.textContent=lightCss;
+              if(document.body) document.body.style.removeProperty('background-color');
               return;
             }
             const root=document.documentElement;
@@ -576,7 +598,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
             });
           }
           window.__ecaruseSetTheme=setTheme;
-          window.__ecaruseDarkThemeVersion='3.0';
+          window.__ecaruseDarkThemeVersion='4.0';
           patchShadow();
           if(document.documentElement)setTheme(dark);
           else document.addEventListener('DOMContentLoaded',()=>setTheme(dark),{once:true});
