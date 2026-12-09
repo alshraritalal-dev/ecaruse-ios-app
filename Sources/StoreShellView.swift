@@ -619,9 +619,10 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         bottomBar.backgroundColor = darkMode
             ? UIColor(red: 0.025, green: 0.030, blue: 0.040, alpha: 1)
             : UIColor(red: 0.965, green: 0.950, blue: 0.915, alpha: 1)
-        webContainer.backgroundColor = chromeColor
-        webView?.backgroundColor = chromeColor
-        webView?.scrollView.backgroundColor = chromeColor
+        let pageUnderlay = darkMode ? chromeColor : UIColor.white
+        webContainer.backgroundColor = pageUnderlay
+        webView?.backgroundColor = pageUnderlay
+        webView?.scrollView.backgroundColor = pageUnderlay
         loadingOverlay.backgroundColor = chromeColor
         themeButton?.setImage(UIImage(systemName: darkMode ? "sun.max.fill" : "moon.stars.fill"), for: .normal)
         themeButton?.tintColor = gold
