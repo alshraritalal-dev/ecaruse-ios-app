@@ -247,16 +247,61 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
     }
 
     private func makeBrandHeader() -> UIView {
-        let image = UIImageView(image: UIImage(named: "ECARUSEBrand"))
-        image.translatesAutoresizingMaskIntoConstraints = false
-        image.contentMode = .scaleAspectFit
-        image.clipsToBounds = true
-        image.accessibilityLabel = "ECARUSE SHOP"
+        let container = UIView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.isAccessibilityElement = true
+        container.accessibilityLabel = "ECARUSE SHOP"
+
+        // Prefer the supplied brand artwork; keep a native fallback so the header
+        // never becomes blank if an asset catalog image fails to resolve.
+        if let artwork = UIImage(named: "ECARUSEBrand") {
+            let image = UIImageView(image: artwork)
+            image.translatesAutoresizingMaskIntoConstraints = false
+            image.contentMode = .scaleAspectFit
+            image.clipsToBounds = true
+            image.isUserInteractionEnabled = false
+            container.addSubview(image)
+            NSLayoutConstraint.activate([
+                image.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                image.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                image.topAnchor.constraint(equalTo: container.topAnchor),
+                image.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+            ])
+        } else {
+            let logo = makeLogoView(size: 38)
+            logo.translatesAutoresizingMaskIntoConstraints = false
+            logo.isUserInteractionEnabled = false
+            let name = UILabel()
+            name.translatesAutoresizingMaskIntoConstraints = false
+            name.text = "ECARUSE"
+            name.font = UIFont.systemFont(ofSize: 17, weight: .bold)
+            name.textColor = ivory
+            let subtitle = UILabel()
+            subtitle.translatesAutoresizingMaskIntoConstraints = false
+            subtitle.text = "THE OFFICIAL STORE"
+            subtitle.font = UIFont.systemFont(ofSize: 8, weight: .medium)
+            subtitle.textColor = gold
+            let labels = UIStackView(arrangedSubviews: [name, subtitle])
+            labels.translatesAutoresizingMaskIntoConstraints = false
+            labels.axis = .vertical
+            labels.alignment = .leading
+            labels.spacing = 2
+            container.addSubview(logo)
+            container.addSubview(labels)
+            NSLayoutConstraint.activate([
+                logo.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                logo.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+                labels.leadingAnchor.constraint(equalTo: logo.trailingAnchor, constant: 10),
+                labels.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+                labels.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor)
+            ])
+        }
+
         NSLayoutConstraint.activate([
-            image.widthAnchor.constraint(equalToConstant: 148),
-            image.heightAnchor.constraint(equalToConstant: 50)
+            container.widthAnchor.constraint(equalToConstant: 190),
+            container.heightAnchor.constraint(equalToConstant: 50)
         ])
-        return image
+        return container
     }
 
     private func makeLogoView(size: CGFloat) -> UIView {
@@ -332,12 +377,19 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         let button = UIButton(type: .custom)
         let logo = makeLogoView(size: 47)
         logo.translatesAutoresizingMaskIntoConstraints = false
+        // The logo itself must be tappable, not just the small caption below it.
+        logo.isUserInteractionEnabled = true
+        let logoTap = UITapGestureRecognizer(target: self, action: #selector(goHome))
+        logoTap.cancelsTouchesInView = true
+        logo.addGestureRecognizer(logoTap)
+        logo.accessibilityLabel = "الرئيسية"
         let title = UILabel()
         title.translatesAutoresizingMaskIntoConstraints = false
         title.text = "الرئيسية"
         title.font = UIFont.systemFont(ofSize: 10, weight: .semibold)
         title.textColor = foregroundColor
         title.textAlignment = .center
+        title.isUserInteractionEnabled = false
 
         button.addSubview(logo)
         button.addSubview(title)
@@ -370,26 +422,62 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
             if (document.body) document.body.style.backgroundColor = '';
             return;
           }
+
+          // Keep real product tiles and Salla controls readable in dark mode.
+          // Avoid blanket transparent backgrounds: that made the side drawer
+          // see-through and allowed the product grid to bleed through it.
           const css = `
             html, body {
               background: #0b0d10 !important;
               color: #eee8dc !important;
               color-scheme: dark !important;
             }
-            body, body *:not(img):not(picture):not(video):not(canvas) {
+            body, body *:not(img):not(picture):not(video):not(canvas):not(svg):not(path) {
               color: #eee8dc !important;
-              border-color: rgba(218, 191, 137, .20) !important;
+              border-color: rgba(218, 191, 137, .22) !important;
             }
             body a, body a * { color: #dfc58f !important; }
-            body div, body section, body article, body header, body footer,
-            body nav, body main, body aside, body ul, body li, body form {
-              background-color: transparent !important;
-            }
+
+            /* Product cards, their details and the add-to-cart footer/bar */
             body :is(.s-product-card, .s-product-card-content, .s-product-card-details,
-              .s-product-card-image, .s-modal, .modal, .modal-content,
-              .dropdown-menu, .s-dropdown, .s-menu, .s-cart-summary,
-              .s-cart-widget, .s-user-menu, [role="dialog"], [role="menu"],
-              [class*="bg-white"], [class*="background-white"]) {
+              .s-product-card-image, .s-product-card-footer, .s-product-card-add-to-cart,
+              .s-product-card-wishlist, [class*="product-card"], [class*="product-card-content"],
+              [class*="product-card-details"], [class*="add-to-cart"], [data-product-id]) {
+              background-color: #17191e !important;
+              color: #eee8dc !important;
+            }
+            body :is(.s-product-card, [class*="product-card"]) :is(button, a[role="button"],
+              .s-button-element, [class*="add-to-cart"], [class*="button"]) {
+              background-color: #242832 !important;
+              color: #f1ecdf !important;
+              border-color: rgba(218, 191, 137, .34) !important;
+            }
+
+            /* Opaque drawers, menus, popovers and modal layers */
+            body :is([role="dialog"], [role="menu"], [aria-modal="true"],
+              .s-side-menu, .s-mobile-menu, .s-menu, .s-drawer, .s-offcanvas,
+              .s-modal, .modal, .modal-content, [class*="drawer"], [class*="sidebar"],
+              [class*="offcanvas"], [class*="side-menu"], [class*="mobile-menu"],
+              [data-testid*="drawer"], [data-testid*="menu"]) {
+              background: #111318 !important;
+              background-color: #111318 !important;
+              color: #eee8dc !important;
+              opacity: 1 !important;
+              isolation: isolate !important;
+              z-index: 99999 !important;
+            }
+            body :is([role="dialog"], [role="menu"], [aria-modal="true"],
+              .s-side-menu, .s-mobile-menu, .s-menu, .s-drawer, .s-offcanvas,
+              .s-modal, .modal, .modal-content, [class*="drawer"], [class*="sidebar"],
+              [class*="offcanvas"], [class*="side-menu"], [class*="mobile-menu"]) * {
+              color: #eee8dc !important;
+            }
+            body :is([class*="backdrop"], [class*="overlay"], .s-backdrop) {
+              background-color: rgba(0, 0, 0, .72) !important;
+            }
+
+            body :is([class*="bg-white"], [class*="background-white"],
+              [class*="bg-gray-50"], [class*="bg-slate-50"]) {
               background-color: #17191e !important;
             }
             body :is(input, textarea, select, [contenteditable="true"]) {
@@ -403,16 +491,19 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
             }
             body ::placeholder { color: #aaa49a !important; opacity: 1 !important; }
             body table, body tr, body td, body th {
-              background-color: transparent !important;
+              background-color: #111318 !important;
               color: #eee8dc !important;
+            }
+            body img, body picture, body video, body canvas {
+              background-color: transparent !important;
             }
           `;
           if (!style) {
             style = document.createElement('style');
             style.id = styleID;
+            (document.head || root).appendChild(style);
           }
           style.textContent = css;
-          (document.head || root).appendChild(style);
           root.style.backgroundColor = '#0b0d10';
           if (document.body) document.body.style.backgroundColor = '#0b0d10';
         })();
