@@ -526,7 +526,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         status.font = UIFont.systemFont(ofSize: 8, weight: .medium)
         status.textColor = ivory.withAlphaComponent(0.55)
         status.textAlignment = .center
-        status.letterSpacing = 2.2
+        status.letterSpacing(2.2)
 
         splash.addSubview(brand)
         splash.addSubview(subtitle)
