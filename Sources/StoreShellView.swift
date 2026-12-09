@@ -140,13 +140,16 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         let headerStack = UIStackView(arrangedSubviews: [brand, UIView(), themeButton])
         headerStack.translatesAutoresizingMaskIntoConstraints = false
         headerStack.axis = .horizontal
+        // Keep the brand on the top-right in both Arabic and English layouts.
+        headerStack.semanticContentAttribute = .forceRightToLeft
         headerStack.alignment = .center
         headerStack.spacing = 10
         topBar.addSubview(headerStack)
 
         NSLayoutConstraint.activate([
-            headerStack.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 16),
-            headerStack.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -16),
+            // Physical edges keep the full-width header stable; the stack itself lays out RTL.
+            headerStack.leftAnchor.constraint(equalTo: topBar.leftAnchor, constant: 16),
+            headerStack.rightAnchor.constraint(equalTo: topBar.rightAnchor, constant: -16),
             headerStack.topAnchor.constraint(equalTo: topBar.topAnchor),
             headerStack.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
             themeButton.widthAnchor.constraint(equalToConstant: 42),
