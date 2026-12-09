@@ -2,12 +2,10 @@ name: Build and smoke-test ECARUSE iOS app
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Check out source
         uses: actions/checkout@v4
