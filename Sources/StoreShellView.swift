@@ -128,22 +128,27 @@ struct StoreShellView: View {
         ZStack {
             pageBackground.ignoresSafeArea()
 
+            // Keep the real store WebView alive and loading behind the launch screen.
+            // This avoids delaying WebKit creation until after the splash has disappeared.
+            storeContent
+
             if showSplash {
                 LaunchSplash()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .zIndex(10)
-            } else {
-                storeContent
                     .transition(.opacity)
+                    .zIndex(10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.layoutDirection, .leftToRight)
         .preferredColorScheme(darkMode ? .dark : .light)
-        .task {
-            try? await Task.sleep(nanoseconds: 2_400_000_000)
-            withAnimation(.easeOut(duration: 0.22)) {
-                showSplash = false
+        .onAppear {
+            // A main-queue deadline is deliberately used instead of a view task,
+            // so navigation/screen updates cannot cancel the splash dismissal.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+                withAnimation(.easeOut(duration: 0.28)) {
+                    showSplash = false
+                }
             }
         }
     }
