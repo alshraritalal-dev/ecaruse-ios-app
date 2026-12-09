@@ -125,6 +125,30 @@ struct StoreShellView: View {
     private let gold = Color(red: 0.79, green: 0.66, blue: 0.40)
 
     var body: some View {
+        ZStack {
+            pageBackground.ignoresSafeArea()
+
+            if showSplash {
+                LaunchSplash()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .zIndex(10)
+            } else {
+                storeContent
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.layoutDirection, .leftToRight)
+        .preferredColorScheme(darkMode ? .dark : .light)
+        .task {
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            withAnimation(.easeOut(duration: 0.22)) {
+                showSplash = false
+            }
+        }
+    }
+
+    private var storeContent: some View {
         VStack(spacing: 0) {
             topBar
 
@@ -155,22 +179,6 @@ struct StoreShellView: View {
         .background(pageBackground.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar
-        }
-        .environment(\.layoutDirection, .leftToRight)
-        .preferredColorScheme(darkMode ? .dark : .light)
-        .overlay {
-            if showSplash {
-                LaunchSplash()
-                    .transition(.opacity)
-                    .zIndex(20)
-            }
-        }
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) {
-                withAnimation(.easeOut(duration: 0.55)) {
-                    showSplash = false
-                }
-            }
         }
     }
 
@@ -205,7 +213,7 @@ struct StoreShellView: View {
                     .overlay(Capsule().stroke(gold.opacity(0.28), lineWidth: 0.8))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(darkMode ? "Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„ÙˆØ¶Ø¹ Ø§Ù„Ø¯Ø§ÙƒÙ†" : "ØªØ´ØºÙŠÙ„ Ø§Ù„ÙˆØ¶Ø¹ Ø§Ù„Ø¯Ø§ÙƒÙ†")
+            .accessibilityLabel(darkMode ? "\u{0625}\u{064A}\u{0642}\u{0627}\u{0641} \u{0627}\u{0644}\u{0648}\u{0636}\u{0639} \u{0627}\u{0644}\u{062F}\u{0627}\u{0643}\u{0646}" : "\u{062A}\u{0634}\u{063A}\u{064A}\u{0644} \u{0627}\u{0644}\u{0648}\u{0636}\u{0639} \u{0627}\u{0644}\u{062F}\u{0627}\u{0643}\u{0646}")
         }
         .padding(.horizontal, 16)
         .frame(height: 54)
@@ -219,14 +227,14 @@ struct StoreShellView: View {
         HStack(alignment: .center, spacing: 0) {
             navigationItem(
                 system: "chevron.backward",
-                title: "Ø±Ø¬ÙˆØ¹",
+                title: "\u{0631}\u{062C}\u{0648}\u{0639}",
                 enabled: controller.canGoBack,
                 action: controller.goBack
             )
 
             navigationItem(
                 system: "chevron.forward",
-                title: "ØªÙ‚Ø¯Ù‘Ù…",
+                title: "\u{062A}\u{0642}\u{062F}\u{0651}\u{0645}",
                 enabled: controller.canGoForward,
                 action: controller.goForward
             )
@@ -235,7 +243,7 @@ struct StoreShellView: View {
                 VStack(spacing: 1) {
                     LogoMark(size: 53)
                         .shadow(color: gold.opacity(0.25), radius: 9, y: 4)
-                    Text("Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©")
+                    Text("\u{0627}\u{0644}\u{0631}\u{0626}\u{064A}\u{0633}\u{064A}\u{0629}")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(primaryText)
                         .offset(y: -1)
@@ -245,18 +253,18 @@ struct StoreShellView: View {
             }
             .buttonStyle(.plain)
             .offset(y: -12)
-            .accessibilityLabel("Ø§Ù„Ø¹ÙˆØ¯Ø© Ø¥Ù„Ù‰ Ù…ØªØ¬Ø± ECARUSE")
+            .accessibilityLabel("\u{0627}\u{0644}\u{0639}\u{0648}\u{062F}\u{0629} \u{0625}\u{0644}\u{0649} \u{0645}\u{062A}\u{062C}\u{0631} ECARUSE")
 
             navigationItem(
                 system: "person.crop.circle",
-                title: "Ø­Ø³Ø§Ø¨ÙŠ",
+                title: "\u{062D}\u{0633}\u{0627}\u{0628}\u{064A}",
                 enabled: true,
                 action: controller.openAccount
             )
 
             navigationItem(
                 system: "arrow.clockwise",
-                title: "ØªØ­Ø¯ÙŠØ«",
+                title: "\u{062A}\u{062D}\u{062F}\u{064A}\u{062B}",
                 enabled: true,
                 action: controller.reload
             )
@@ -298,7 +306,7 @@ struct StoreShellView: View {
             Image(systemName: "wifi.exclamationmark")
                 .font(.system(size: 30, weight: .regular))
                 .foregroundColor(gold)
-            Text("ØªØ¹Ø°Ù‘Ø± ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù…ØªØ¬Ø±")
+            Text("\u{062A}\u{0639}\u{0630}\u{0631} \u{062A}\u{062D}\u{0645}\u{064A}\u{0644} \u{0627}\u{0644}\u{0645}\u{062A}\u{062C}\u{0631}")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundColor(primaryText)
             Text(message)
@@ -307,7 +315,7 @@ struct StoreShellView: View {
                 .foregroundColor(mutedText)
                 .lineLimit(3)
             Button(action: controller.reload) {
-                Label("Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø©", systemImage: "arrow.clockwise")
+                Label("\u{0625}\u{0639}\u{0627}\u{062F}\u{0629} \u{0627}\u{0644}\u{0645}\u{062D}\u{0627}\u{0648}\u{0644}\u{0629}", systemImage: "arrow.clockwise")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(Color.black)
                     .padding(.horizontal, 18)
@@ -480,98 +488,92 @@ private struct LogoMark: View {
 
 private struct LaunchSplash: View {
     @State private var progress: CGFloat = 0
-    @State private var logoVisible = false
 
     private let gold = Color(red: 0.82, green: 0.70, blue: 0.47)
     private let ivory = Color(red: 0.94, green: 0.91, blue: 0.83)
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.018, green: 0.022, blue: 0.030),
-                    Color(red: 0.060, green: 0.058, blue: 0.050),
-                    Color(red: 0.022, green: 0.026, blue: 0.034)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+        GeometryReader { geometry in
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.018, green: 0.022, blue: 0.030),
+                        Color(red: 0.060, green: 0.058, blue: 0.050),
+                        Color(red: 0.022, green: 0.026, blue: 0.034)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
 
-            RadialGradient(
-                colors: [gold.opacity(0.13), .clear],
-                center: .center,
-                startRadius: 12,
-                endRadius: 245
-            )
-            .ignoresSafeArea()
+                RadialGradient(
+                    colors: [gold.opacity(0.14), .clear],
+                    center: .center,
+                    startRadius: 8,
+                    endRadius: 230
+                )
 
-            VStack(spacing: 25) {
-                ZStack {
-                    Circle()
-                        .stroke(gold.opacity(0.13), lineWidth: 2)
-                    Circle()
-                        .trim(from: 0, to: progress)
-                        .stroke(
-                            AngularGradient(
-                                colors: [gold.opacity(0.25), gold, ivory, gold],
-                                center: .center
-                            ),
-                            style: StrokeStyle(lineWidth: 2.8, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                        .shadow(color: gold.opacity(0.42), radius: 7)
+                VStack(spacing: 22) {
+                    ZStack {
+                        Circle()
+                            .stroke(gold.opacity(0.18), lineWidth: 2.5)
 
-                    LogoMark(size: 86)
-                        .scaleEffect(logoVisible ? 1 : 0.88)
-                        .opacity(logoVisible ? 1 : 0.55)
-                        .shadow(color: gold.opacity(0.22), radius: 20, y: 5)
-                }
-                .frame(width: 128, height: 128)
-
-                VStack(spacing: 8) {
-                    Text("ECARUSE")
-                        .font(.system(size: 25, weight: .semibold, design: .serif))
-                        .tracking(5.5)
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [ivory, gold],
-                                startPoint: .top,
-                                endPoint: .bottom
+                        Circle()
+                            .trim(from: 0, to: max(progress, 0.015))
+                            .stroke(
+                                AngularGradient(
+                                    colors: [gold.opacity(0.25), gold, ivory, gold],
+                                    center: .center
+                                ),
+                                style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
                             )
-                        )
+                            .rotationEffect(.degrees(-90))
+                            .shadow(color: gold.opacity(0.45), radius: 7)
 
-                    Text("THE OFFICIAL STORE")
-                        .font(.system(size: 9, weight: .medium, design: .rounded))
-                        .tracking(3.1)
-                        .foregroundColor(gold.opacity(0.78))
+                        LogoMark(size: 82)
+                            .shadow(color: gold.opacity(0.23), radius: 18, y: 5)
+                    }
+                    .frame(width: 124, height: 124)
+
+                    VStack(spacing: 8) {
+                        Text("ECARUSE")
+                            .font(.system(size: 25, weight: .semibold, design: .serif))
+                            .tracking(5.5)
+                            .foregroundStyle(
+                                LinearGradient(colors: [ivory, gold], startPoint: .top, endPoint: .bottom)
+                            )
+
+                        Text("THE OFFICIAL STORE")
+                            .font(.system(size: 9, weight: .medium, design: .rounded))
+                            .tracking(3.1)
+                            .foregroundColor(gold.opacity(0.78))
+                    }
+
+                    VStack(spacing: 9) {
+                        Capsule()
+                            .fill(gold.opacity(0.15))
+                            .frame(width: 116, height: 2.5)
+                            .overlay(alignment: .leading) {
+                                Capsule()
+                                    .fill(gold)
+                                    .frame(width: 116 * progress, height: 2.5)
+                                    .shadow(color: gold.opacity(0.6), radius: 4)
+                            }
+
+                        Text("PREPARING YOUR STORE")
+                            .font(.system(size: 8, weight: .medium, design: .rounded))
+                            .tracking(2.2)
+                            .foregroundColor(ivory.opacity(0.55))
+                    }
                 }
-
-                VStack(spacing: 9) {
-                    Capsule()
-                        .fill(gold.opacity(0.13))
-                        .frame(width: 116, height: 2)
-                        .overlay(alignment: .leading) {
-                            Capsule()
-                                .fill(gold)
-                                .frame(width: 116 * progress, height: 2)
-                                .shadow(color: gold.opacity(0.55), radius: 4)
-                        }
-
-                    Text("PREPARING YOUR STORE")
-                        .font(.system(size: 8, weight: .medium, design: .rounded))
-                        .tracking(2.2)
-                        .foregroundColor(ivory.opacity(0.48))
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             }
-            .opacity(logoVisible ? 1 : 0)
-            .offset(y: logoVisible ? 0 : 8)
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
+        .background(Color(red: 0.018, green: 0.022, blue: 0.030))
+        .ignoresSafeArea()
         .onAppear {
-            withAnimation(.easeOut(duration: 0.35)) {
-                logoVisible = true
-            }
-            withAnimation(.linear(duration: 2.35)) {
+            progress = 0
+            withAnimation(.linear(duration: 2.15)) {
                 progress = 1
             }
         }
