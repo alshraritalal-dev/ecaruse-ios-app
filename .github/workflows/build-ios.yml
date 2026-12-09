@@ -54,12 +54,15 @@ jobs:
               ["xcrun", "simctl", "list", "devices", "available"], text=True
           )
           device_id = None
-          for line in listing.splitlines():
-              if "iPhone" in line and "(available)" in line:
-                  match = re.search(r"\(([0-9A-F-]{36})\)", line)
-                  if match:
-                      device_id = match.group(1)
-                      break
+          for preferred in ("iPhone 17 Pro Max", "iPhone 17 Pro", "iPhone 16 Pro Max", "iPhone 16 Pro"):
+              for line in listing.splitlines():
+                  if preferred in line:
+                      match = re.search(r"\(([0-9A-F-]{36})\)", line)
+                      if match:
+                          device_id = match.group(1)
+                          break
+              if device_id:
+                  break
           if not device_id:
               print(listing)
               raise SystemExit("No available iPhone simulator was found")
