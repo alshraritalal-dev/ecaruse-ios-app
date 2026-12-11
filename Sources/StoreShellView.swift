@@ -28,6 +28,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
     private var backButton: UIButton!
     private var forwardButton: UIButton!
     private var themeButton: UIButton!
+    private weak var brandImageView: UIImageView?
     private var loadingLabel = UILabel()
     private var loadingSpinner = UIActivityIndicatorView(style: .large)
     private var estimatedProgressObservation: NSKeyValueObservation?
@@ -140,14 +141,14 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         let headerStack = UIStackView(arrangedSubviews: [brand, UIView(), themeButton])
         headerStack.translatesAutoresizingMaskIntoConstraints = false
         headerStack.axis = .horizontal
-        // Keep the brand on the top-right in both Arabic and English layouts.
-        headerStack.semanticContentAttribute = .forceRightToLeft
+        // Pin the brand to the physical top-left in every language/layout direction.
+        headerStack.semanticContentAttribute = .forceLeftToRight
         headerStack.alignment = .center
         headerStack.spacing = 10
         topBar.addSubview(headerStack)
 
         NSLayoutConstraint.activate([
-            // Physical edges keep the full-width header stable; the stack itself lays out RTL.
+            // Fixed physical edges keep the wordmark on the left and the theme control on the right.
             headerStack.leftAnchor.constraint(equalTo: topBar.leftAnchor, constant: 16),
             headerStack.rightAnchor.constraint(equalTo: topBar.rightAnchor, constant: -16),
             headerStack.topAnchor.constraint(equalTo: topBar.topAnchor),
@@ -264,8 +265,9 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
         // Prefer the supplied brand artwork; keep a native fallback so the header
         // never becomes blank if an asset catalog image fails to resolve.
-        if let artwork = UIImage(named: "ECARUSEBrand") {
+        if let artwork = UIImage(named: darkMode ? "ECARUSEBrand" : "ECARUSEBrandLight") {
             let image = UIImageView(image: artwork)
+            brandImageView = image
             image.translatesAutoresizingMaskIntoConstraints = false
             image.contentMode = .scaleAspectFit
             image.clipsToBounds = true
@@ -285,12 +287,12 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
             name.translatesAutoresizingMaskIntoConstraints = false
             name.text = "ECARUSE"
             name.font = UIFont.systemFont(ofSize: 17, weight: .bold)
-            name.textColor = ivory
+            name.textColor = foregroundColor
             let subtitle = UILabel()
             subtitle.translatesAutoresizingMaskIntoConstraints = false
             subtitle.text = "THE OFFICIAL STORE"
             subtitle.font = UIFont.systemFont(ofSize: 8, weight: .medium)
-            subtitle.textColor = gold
+            subtitle.textColor = darkMode ? gold : UIColor(red: 0.39, green: 0.43, blue: 0.32, alpha: 1)
             let labels = UIStackView(arrangedSubviews: [name, subtitle])
             labels.translatesAutoresizingMaskIntoConstraints = false
             labels.axis = .vertical
@@ -617,6 +619,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
     }
 
     private func applyTheme() {
+        brandImageView?.image = UIImage(named: darkMode ? "ECARUSEBrand" : "ECARUSEBrandLight")
         view.backgroundColor = chromeColor
         topBar.backgroundColor = chromeColor
         bottomBar.backgroundColor = darkMode
