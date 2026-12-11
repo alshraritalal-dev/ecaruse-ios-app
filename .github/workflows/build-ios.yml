@@ -33,6 +33,15 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/ECARUSE.app Payload/ECARUSE.app
           /usr/bin/zip -qry ECARUSE-Demo-Unsigned.ipa Payload
 
+      # Publish the installable IPA before simulator work, so a simulator boot issue
+      # cannot prevent delivery of the compiled iPhone app.
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ECARUSE-iOS-Unsigned-IPA
+          path: ECARUSE-Demo-Unsigned.ipa
+          if-no-files-found: error
+
       - name: Build simulator app
         run: |
           xcodebuild \
@@ -45,6 +54,7 @@ jobs:
             build
 
       - name: Launch and capture iPhone simulator
+        timeout-minutes: 4
         run: |
           python3 - <<'PY'
           import re, subprocess, sys, time
@@ -78,11 +88,10 @@ jobs:
           print("Simulator launch captured after the splash dismissal window.")
           PY
 
-      - name: Upload IPA and simulator proof
+      - name: Upload simulator proof
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ECARUSE-iOS-Verified-Build
-          path: |
-            ECARUSE-Demo-Unsigned.ipa
-            smoke-test/ECARUSE-after-launch.png
-          if-no-files-found: error
+          name: ECARUSE-iOS-Simulator-Proof
+          path: smoke-test/ECARUSE-after-launch.png
+          if-no-files-found: warn
