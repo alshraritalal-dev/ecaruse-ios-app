@@ -1,19 +1,26 @@
 # ECARUSE iOS App
 
-A native iPhone shell for the official ECARUSE storefront.
+ECARUSE's iPhone storefront shell, connected to the official Salla storefront.
 
-## Included
-- Opens the live store at https://ecaruse-shop.com/ar in WKWebView.
-- Uses the persistent WKWebsiteDataStore so cookies and local website storage are retained between launches, subject to the store's own session expiry.
+## Native iPhone features
+- Persistent WKWebView session for the live ECARUSE storefront.
 - Five-item bottom navigation: Back, Forward, raised ECARUSE Home, My Account, and Refresh.
-- Back/Forward availability is observed from the real WKWebView navigation history.
-- My Account activates the storefront's own Salla user-menu / login event instead of guessing a customer URL.
-- Persistent dark-mode preference for the native app shell, with the selected interface style passed into WKWebView.
+- Native top-right brand area with quick actions for saved products, system share sheet, and dark/light appearance.
+- Native Saved Products sheet with Favorites and Recently Viewed lists.
+- Favorites and recently viewed products are stored locally on the device using versioned UserDefaults keys.
+- Product pages receive a native-style Save to Favorites action; product cards and product pages are observed to populate Recently Viewed.
+- Native share sheet is limited to ECARUSE storefront URLs.
+- Back/Forward availability follows the real WKWebView navigation history.
+- My Account activates the storefront account flow.
+- Persistent dark-mode preference for the native app shell, with theme injected into the storefront.
 - Animated ECARUSE launch screen.
 - New-window web navigation is routed into the same WKWebView; tel/mailto/SMS/WhatsApp schemes are handed to iOS.
 
-## Build
-GitHub Actions builds an unsigned IPA on macOS. Sideloadly on Windows can sign and install it with the device owner's Apple ID.
+## Build and test
+GitHub Actions builds an unsigned IPA on macOS and builds/launches the iOS Simulator app. Windows alone does not include Xcode or the Apple iOS SDK. The workflow is `.github/workflows/build-ios.yml`.
 
-## Boundaries
-This remains a native WebView wrapper of the live storefront. Product catalog, cart, checkout, account and customer data are served by the official website; this app does not implement independent backend services. Session persistence is subject to the website's own cookie and login rules. The dark-mode toggle themes the app chrome and sets WKWebView's interface appearance; pages that do not provide dark CSS may remain light.
+## Storefront integration
+The product bridge accepts only URLs hosted on `ecaruse-shop.com` or `www.ecaruse-shop.com`. It does not submit customer credentials, payment details, or order information to the native bridge. Salla remains the storefront, account, cart, checkout, order, and customer-data system.
+
+## App Review limitations
+This version adds native product saving, local browsing history, native sharing, and native app chrome. It still displays the store catalogue, product pages, account, and checkout using WKWebView. Apple reviews the complete app and may consider a primarily web-based storefront insufficient under App Review Guideline 4.2. These additions improve native utility but do not guarantee approval. The app should be submitted by the content owner, with the correct organization developer account, a privacy policy, review access/instructions, and store metadata.

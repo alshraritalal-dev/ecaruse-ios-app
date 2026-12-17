@@ -12,7 +12,7 @@ struct StoreShellView: UIViewControllerRepresentable {
     }
 }
 
-final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private let homeURL = URL(string: "https://ecaruse-shop.com/ar/")!
     private let accountURL = URL(string: "https://accounts.salla.com/ar/profile")!
     private var navigationButtons: [UIButton] = []
@@ -28,6 +28,9 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
     private var backButton: UIButton!
     private var forwardButton: UIButton!
     private var themeButton: UIButton!
+    private var favoritesButton: UIButton!
+    private var shareButton: UIButton!
+    private var scriptMessageProxy: WeakScriptMessageHandler!
     private weak var brandImageView: UIImageView?
     private var loadingLabel = UILabel()
     private var loadingSpinner = UIActivityIndicatorView(style: .large)
@@ -82,6 +85,8 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         configuration.userContentController = websiteContentController
+        scriptMessageProxy = WeakScriptMessageHandler(delegate: self)
+        websiteContentController.add(scriptMessageProxy, name: "ecaruse")
         installThemeScripts()
 
         webView = WKWebView(frame: .zero, configuration: configuration)
@@ -131,30 +136,38 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         view.addSubview(bottomBar)
 
         let brand = makeBrandHeader()
-        themeButton = UIButton(type: .system)
-        themeButton.translatesAutoresizingMaskIntoConstraints = false
-        themeButton.tintColor = gold
-        themeButton.addTarget(self, action: #selector(toggleTheme), for: .touchUpInside)
-        themeButton.accessibilityLabel = "تغيير مظهر التطبيق"
-        themeButton.accessibilityIdentifier = "theme-toggle"
+        themeButton = makeHeaderAction(symbol: "moon.stars.fill", label: "تغيير مظهر التطبيق", identifier: "theme-toggle", action: #selector(toggleTheme))
+        favoritesButton = makeHeaderAction(symbol: "heart", label: "محفوظاتي", identifier: "saved-products", action: #selector(openSavedProducts))
+        shareButton = makeHeaderAction(symbol: "square.and.arrow.up", label: "مشاركة", identifier: "share-store", action: #selector(shareCurrentPage))
 
-        let headerStack = UIStackView(arrangedSubviews: [brand, UIView(), themeButton])
+        let actions = UIStackView(arrangedSubviews: [favoritesButton, shareButton, themeButton])
+        actions.axis = .horizontal
+        actions.alignment = .center
+        actions.distribution = .fillEqually
+        actions.spacing = 2
+        actions.semanticContentAttribute = .forceLeftToRight
+
+        let headerStack = UIStackView(arrangedSubviews: [actions, UIView(), brand])
         headerStack.translatesAutoresizingMaskIntoConstraints = false
         headerStack.axis = .horizontal
-        // Pin the brand to the physical top-left in every language/layout direction.
+        // Keep the ECARUSE brand on the physical right, matching the approved header placement.
         headerStack.semanticContentAttribute = .forceLeftToRight
         headerStack.alignment = .center
-        headerStack.spacing = 10
+        headerStack.spacing = 8
         topBar.addSubview(headerStack)
 
         NSLayoutConstraint.activate([
-            // Fixed physical edges keep the wordmark on the left and the theme control on the right.
-            headerStack.leftAnchor.constraint(equalTo: topBar.leftAnchor, constant: 16),
-            headerStack.rightAnchor.constraint(equalTo: topBar.rightAnchor, constant: -16),
+            headerStack.leftAnchor.constraint(equalTo: topBar.leftAnchor, constant: 12),
+            headerStack.rightAnchor.constraint(equalTo: topBar.rightAnchor, constant: -12),
             headerStack.topAnchor.constraint(equalTo: topBar.topAnchor),
             headerStack.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
-            themeButton.widthAnchor.constraint(equalToConstant: 42),
-            themeButton.heightAnchor.constraint(equalToConstant: 38)
+            brand.widthAnchor.constraint(equalToConstant: 148),
+            themeButton.widthAnchor.constraint(equalToConstant: 38),
+            themeButton.heightAnchor.constraint(equalToConstant: 38),
+            favoritesButton.widthAnchor.constraint(equalToConstant: 38),
+            favoritesButton.heightAnchor.constraint(equalToConstant: 38),
+            shareButton.widthAnchor.constraint(equalToConstant: 38),
+            shareButton.heightAnchor.constraint(equalToConstant: 38)
         ])
 
         let back = makeNavigationButton(symbol: "chevron.backward", title: "رجوع", action: #selector(goBack))
@@ -250,6 +263,17 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         ])
     }
 
+    private func makeHeaderAction(symbol: String, label: String, identifier: String, action: Selector) -> UIButton {
+        let button = UIButton(type: .system)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.setImage(UIImage(systemName: symbol), for: .normal)
+        button.tintColor = gold
+        button.accessibilityLabel = label
+        button.accessibilityIdentifier = identifier
+        button.addTarget(self, action: action, for: .touchUpInside)
+        return button
+    }
+
     private func makeSeparator() -> UIView {
         let v = UIView()
         v.translatesAutoresizingMaskIntoConstraints = false
@@ -310,8 +334,8 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         }
 
         NSLayoutConstraint.activate([
-            container.widthAnchor.constraint(equalToConstant: 190),
-            container.heightAnchor.constraint(equalToConstant: 50)
+            container.widthAnchor.constraint(equalToConstant: 148),
+            container.heightAnchor.constraint(equalToConstant: 46)
         ])
         return container
     }
@@ -611,11 +635,247 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         """
     }
 
+    private func storeInteractionScript() -> String {
+        return #"""
+        (() => {
+          if (window.__ecaruseNativeCommerceV1) return;
+          window.__ecaruseNativeCommerceV1 = true;
+
+          const allowedHost = (host) => host === 'ecaruse-shop.com' || host === 'www.ecaruse-shop.com';
+          const send = (type, product) => {
+            try {
+              if (!product || !allowedHost(new URL(product.url).hostname)) return;
+              window.webkit.messageHandlers.ecaruse.postMessage({type, product});
+            } catch (_) {}
+          };
+
+          function textFrom(selectors) {
+            for (const selector of selectors) {
+              const node = document.querySelector(selector);
+              const value = node && (node.getAttribute('content') || node.textContent);
+              if (value && value.trim()) return value.trim().replace(/\s+/g, ' ').slice(0, 180);
+            }
+            return '';
+          }
+
+          function productFromPage() {
+            const ogType = (document.querySelector('meta[property="og:type"]')?.content || '').toLowerCase();
+            const hasProductSignals =
+              ogType.includes('product') ||
+              !!document.querySelector('meta[property="product:price:amount"], salla-product-options, [data-product-id].product, .product-single, .product-detail, [class*="product-detail"]');
+            if (!hasProductSignals) return null;
+
+            const canonical = document.querySelector('link[rel="canonical"]')?.href || location.href;
+            const url = new URL(canonical, location.href);
+            if (!allowedHost(url.hostname)) return null;
+
+            const title = textFrom([
+              'meta[property="og:title"]',
+              'meta[name="twitter:title"]',
+              'h1',
+              '[class*="product-name"]',
+              '[class*="product-title"]'
+            ]) || document.title || 'منتج من ECARUSE';
+
+            const imageURL = textFrom(['meta[property="og:image"]']) ||
+              document.querySelector('meta[property="og:image"]')?.content ||
+              document.querySelector('.s-product-card img, .product-image img, [class*="product-image"] img')?.currentSrc ||
+              document.querySelector('main img')?.currentSrc || '';
+
+            const price = textFrom([
+              'meta[property="product:price:amount"]',
+              '.price-wrapper .price',
+              '.s-product-price',
+              '[class*="product-price"]',
+              '[itemprop="price"]'
+            ]);
+
+            return {url: url.href, title, imageURL, price};
+          }
+
+          function productFromCard(card, anchor) {
+            const href = anchor && anchor.href;
+            if (!href) return null;
+            const url = new URL(href, location.href);
+            if (!allowedHost(url.hostname)) return null;
+            const title = textFromCard(card, [
+              '.s-product-card-title',
+              'h3',
+              'h2',
+              '[class*="title"]',
+              '[class*="name"]'
+            ]) || anchor.getAttribute('aria-label') || 'منتج من ECARUSE';
+            const image = card.querySelector('img');
+            const price = textFromCard(card, ['.s-product-card-price', '[class*="price"]', '[itemprop="price"]']);
+            return {
+              url: url.href,
+              title: title.slice(0, 180),
+              imageURL: image ? (image.currentSrc || image.src || '') : '',
+              price
+            };
+          }
+
+          function textFromCard(card, selectors) {
+            for (const selector of selectors) {
+              const node = card.querySelector(selector);
+              if (node && node.textContent.trim()) return node.textContent.trim().replace(/\s+/g, ' ').slice(0, 180);
+            }
+            return '';
+          }
+
+          function setSaved(saved) {
+            const button = document.getElementById('ecaruse-native-save');
+            if (!button) return;
+            button.dataset.saved = saved ? '1' : '0';
+            button.innerHTML = saved ? '♥ محفوظ في المفضلة' : '♡ حفظ في المفضلة';
+            button.setAttribute('aria-pressed', saved ? 'true' : 'false');
+          }
+          window.__ecaruseSetSaved = setSaved;
+
+          function addSaveButton(product) {
+            if (!product) return;
+            let button = document.getElementById('ecaruse-native-save');
+            if (!button) {
+              button = document.createElement('button');
+              button.id = 'ecaruse-native-save';
+              button.type = 'button';
+              button.style.cssText = [
+                'position:fixed!important',
+                'z-index:2147483000!important',
+                'right:14px!important',
+                'bottom:14px!important',
+                'border:1px solid rgba(218,191,137,.72)!important',
+                'border-radius:24px!important',
+                'padding:11px 16px!important',
+                'background:#14171d!important',
+                'color:#f0dfb6!important',
+                'font:600 13px -apple-system,BlinkMacSystemFont,sans-serif!important',
+                'box-shadow:0 5px 20px rgba(0,0,0,.25)!important',
+                'direction:rtl!important',
+                'cursor:pointer!important',
+                '-webkit-tap-highlight-color:transparent!important'
+              ].join(';');
+              button.addEventListener('click', () => {
+                const current = productFromPage();
+                if (current) send('toggleFavorite', current);
+              });
+              document.body.appendChild(button);
+            }
+            setSaved(button.dataset.saved === '1');
+          }
+
+          function captureCurrentProduct() {
+            const product = productFromPage();
+            if (product) {
+              send('recent', product);
+              addSaveButton(product);
+            } else {
+              document.getElementById('ecaruse-native-save')?.remove();
+            }
+          }
+          window.__ecaruseCaptureCurrentProduct = captureCurrentProduct;
+
+          document.addEventListener('click', (event) => {
+            const target = event.target;
+            if (!(target instanceof Element)) return;
+            const card = target.closest('.s-product-card, [class*="product-card"], [data-product-id]');
+            if (!card) return;
+            const anchor = target.closest('a[href]') || card.querySelector('a[href]');
+            const product = productFromCard(card, anchor);
+            if (product) send('recent', product);
+          }, true);
+
+          let lastURL = location.href;
+          const sync = () => {
+            if (location.href !== lastURL) lastURL = location.href;
+            captureCurrentProduct();
+          };
+          const observer = new MutationObserver(() => {
+            if (location.href !== lastURL) {
+              lastURL = location.href;
+              window.setTimeout(sync, 180);
+            }
+          });
+          if (document.documentElement) observer.observe(document.documentElement, {childList:true, subtree:true});
+          window.addEventListener('popstate', () => window.setTimeout(sync, 120));
+          window.setTimeout(sync, 120);
+        })();
+        """#
+    }
+
+    @objc private func openSavedProducts() {
+        let controller = SavedProductsViewController(darkMode: darkMode)
+        controller.onOpenProduct = { [weak self] url in
+            guard let self else { return }
+            self.webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 35))
+        }
+        if let sheet = controller.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = 22
+        }
+        present(controller, animated: true)
+    }
+
+    @objc private func shareCurrentPage() {
+        let url = webView?.url ?? homeURL
+        guard let host = url.host?.lowercased(),
+              host == "ecaruse-shop.com" || host == "www.ecaruse-shop.com" else { return }
+        let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if let popover = activity.popoverPresentationController {
+            popover.sourceView = shareButton
+            popover.sourceRect = shareButton.bounds
+        }
+        present(activity, animated: true)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "ecaruse",
+              let body = message.body as? [String: Any],
+              let type = body["type"] as? String,
+              let rawProduct = body["product"] as? [String: Any],
+              let rawURL = rawProduct["url"] as? String,
+              let url = URL(string: rawURL),
+              let host = url.host?.lowercased(),
+              host == "ecaruse-shop.com" || host == "www.ecaruse-shop.com" else { return }
+
+        let product = ECARUSEProduct(
+            url: url.absoluteString,
+            title: rawProduct["title"] as? String ?? "منتج من ECARUSE",
+            imageURL: rawProduct["imageURL"] as? String,
+            price: rawProduct["price"] as? String
+        )
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            switch type {
+            case "recent":
+                ECARUSEProductLibrary.shared.addRecentlyViewed(product)
+                let isSaved = ECARUSEProductLibrary.shared.containsFavorite(product.url)
+                self.webView.evaluateJavaScript("window.__ecaruseSetSaved && window.__ecaruseSetSaved(\(isSaved ? "true" : "false"));", completionHandler: nil)
+                self.favoritesButton.setImage(UIImage(systemName: ECARUSEProductLibrary.shared.favorites.isEmpty ? "heart" : "heart.fill"), for: .normal)
+            case "toggleFavorite":
+                if ECARUSEProductLibrary.shared.containsFavorite(product.url) {
+                    ECARUSEProductLibrary.shared.removeFavorite(url: product.url)
+                } else {
+                    ECARUSEProductLibrary.shared.saveFavorite(product)
+                }
+                let saved = ECARUSEProductLibrary.shared.containsFavorite(product.url)
+                self.webView.evaluateJavaScript("window.__ecaruseSetSaved && window.__ecaruseSetSaved(\(saved ? "true" : "false"));", completionHandler: nil)
+                self.favoritesButton.setImage(UIImage(systemName: saved ? "heart.fill" : "heart"), for: .normal)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            default:
+                break
+            }
+        }
+    }
+
     private func installThemeScripts() {
         websiteContentController.removeAllUserScripts()
         let source=storeThemeScript()
         websiteContentController.addUserScript(WKUserScript(source:source,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         websiteContentController.addUserScript(WKUserScript(source:source,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        websiteContentController.addUserScript(WKUserScript(source:storeInteractionScript(),injectionTime:.atDocumentEnd,forMainFrameOnly:true))
     }
 
     private func applyTheme() {
@@ -632,6 +892,9 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         loadingOverlay.backgroundColor = chromeColor
         themeButton?.setImage(UIImage(systemName: darkMode ? "sun.max.fill" : "moon.stars.fill"), for: .normal)
         themeButton?.tintColor = gold
+        favoritesButton?.setImage(UIImage(systemName: ECARUSEProductLibrary.shared.favorites.isEmpty ? "heart" : "heart.fill"), for: .normal)
+        favoritesButton?.tintColor = gold
+        shareButton?.tintColor = gold
         navigationButtons.forEach { button in
             button.tintColor = gold
             var config = button.configuration
@@ -952,6 +1215,10 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
         loadingOverlay.isHidden = true
         let value = darkMode ? "true" : "false"
         webView.evaluateJavaScript("window.__ecaruseSetTheme && window.__ecaruseSetTheme(\(value));", completionHandler: nil)
+        webView.evaluateJavaScript("window.__ecaruseCaptureCurrentProduct && window.__ecaruseCaptureCurrentProduct();", completionHandler: nil)
+        let currentURL = webView.url?.absoluteString ?? ""
+        let isSaved = ECARUSEProductLibrary.shared.containsFavorite(currentURL)
+        webView.evaluateJavaScript("window.__ecaruseSetSaved && window.__ecaruseSetSaved(\(isSaved ? "true" : "false"));", completionHandler: nil)
         progressView.setProgress(1, animated: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             self.progressView.isHidden = true
@@ -1018,6 +1285,19 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
             completionHandler(alert.textFields?.first?.text)
         })
         present(alert, animated: true)
+    }
+}
+
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var delegate: WKScriptMessageHandler?
+
+    init(delegate: WKScriptMessageHandler) {
+        self.delegate = delegate
+        super.init()
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        delegate?.userContentController(userContentController, didReceive: message)
     }
 }
 
