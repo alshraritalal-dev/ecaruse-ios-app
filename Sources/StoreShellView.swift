@@ -660,8 +660,9 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
           function productFromPage() {
             const ogType = (document.querySelector('meta[property="og:type"]')?.content || '').toLowerCase();
+            const isProductRoute = /\/p\d+(?:\/|$)/i.test(location.pathname);
             const hasProductSignals =
-              ogType.includes('product') ||
+              ogType.includes('product') || isProductRoute ||
               !!document.querySelector('meta[property="product:price:amount"], salla-product-options, [data-product-id].product, .product-single, .product-detail, [class*="product-detail"]');
             if (!hasProductSignals) return null;
 
@@ -680,6 +681,7 @@ final class StoreViewController: UIViewController, WKNavigationDelegate, WKUIDel
             const imageURL = textFrom(['meta[property="og:image"]']) ||
               document.querySelector('meta[property="og:image"]')?.content ||
               document.querySelector('.s-product-card img, .product-image img, [class*="product-image"] img')?.currentSrc ||
+              document.querySelector('.s-product-card img, .product-image img, [class*="product-image"] img')?.getAttribute('data-src') ||
               document.querySelector('main img')?.currentSrc || '';
 
             const price = textFrom([
